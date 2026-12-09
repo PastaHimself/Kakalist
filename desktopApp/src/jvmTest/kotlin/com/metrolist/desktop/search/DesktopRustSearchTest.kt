@@ -36,6 +36,42 @@ class DesktopRustSearchTest {
         val rows = listOf(row("aaaaaaaaaaa", "First"), row("aaaaaaaaaaa", "Do not replace"), row("bbbbbbbbbbb","Second")).joinToString(",")
         return """{"contents":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{"contents":[$rows],"continuations":[{"nextContinuationData":{"continuation":"cursor-test"}}]}}]}}}"""
     }
+    @Test fun publicBrowseOnlyAcceptsSignedOutUnparameterizedRoots() = runBlocking {
+        val bin=System.getenv("KAKALIST_TEST_SEARCH_PAGES")
+        assumeTrue("requires compiled synthetic native transport",bin!=null)
+        val engine=requireNotNull(DesktopAnonymousSearch.configuredBrowse(bin))
+        var kotlinCalls=0
+        var nativeCalls=0
+        val original="""{"contents":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{"title":{"runs":[{"text":"Charts"}]},"contents":[${row("aaaaaaaaaaa","First")},${row("aaaaaaaaaaa","Duplicate")},${row("bbbbbbbbbbb","Second")}]}}]}}}"""
+        val client=HttpClient(MockEngine { kotlinCalls++;respond(original,HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json")) }) {
+            install(ContentNegotiation){json(Json {ignoreUnknownKeys=true})}
+        }
+        try {
+            val tube=InnerTube(client,retryDelay={});tube.useLoginForBrowse=false
+            val repo=YouTubeRepository(tube)
+            val spy=AnonymousPublicBrowse { id,v,hl,gl-> nativeCalls++;engine.page(id,v,hl,gl) }
+            val expected=repo.getBrowsePageData("FEmusic_charts",title="Exact",loadAllPages=false)
+            assertEquals(1,kotlinCalls)
+            for(id in listOf("FEmusic_charts","FEmusic_new_releases")){
+                val page=repo.getBrowsePageData(id,title="Exact",loadAllPages=false,publicBrowse=spy)
+                assertEquals(expected,page);assertEquals(listOf("First","Duplicate","Second"),page.sections.single().items.map{it.title})
+            }
+            assertEquals(1,kotlinCalls);assertEquals(2,nativeCalls)
+            Settings.shared.blockedSongIds="bbbbbbbbbbb"
+            val blocked=repo.getBrowsePageData("FEmusic_charts",loadAllPages=false,publicBrowse=spy)
+            assertFalse(blocked.sections.flatMap{it.items}.any{it.id=="bbbbbbbbbbb"})
+            val before=nativeCalls
+            repo.getBrowsePageData("FEmusic_new_releases",params="opaque",loadAllPages=false,publicBrowse=spy)
+            repo.getBrowsePageData("FEmusic_home",loadAllPages=false,publicBrowse=spy)
+            tube.cookie="PREF=fixture"
+            repo.getBrowsePageData("FEmusic_charts",loadAllPages=false,publicBrowse=spy)
+            assertEquals(before,nativeCalls)
+            tube.cookie=null
+            val last=kotlinCalls
+            assertThrows(AnonymousSearchRefused::class.java){runBlocking{repo.getBrowsePageData("FEmusic_charts",loadAllPages=false,publicBrowse=AnonymousPublicBrowse{_,_,_,_->throw AnonymousSearchRefused(429)})}}
+            assertEquals(last,kotlinCalls)
+        } finally {client.close()}
+    }
     @Test fun providerPageToActualClickHandoff() = runBlocking {
         val native = engine()
         var calls=0

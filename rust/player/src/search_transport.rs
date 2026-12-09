@@ -18,7 +18,7 @@ pub enum Fetch {
     Refused(u16),
     Unavailable,
 }
-fn request(version: &str, query: &str, hl: &str, gl: &str) -> io::Result<Value> {
+pub(crate) fn request(version: &str, query: &str, hl: &str, gl: &str) -> io::Result<Value> {
     if !(1..=40).contains(&hl.len())
         || !hl.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         || (!gl.is_empty() && gl.len() != 2)
@@ -67,7 +67,7 @@ fn payload(input: impl Read) -> io::Result<(String, String, String, String)> {
     Ok((v, q, hl, gl))
 }
 // Rebuild only the display/playback shape for known public Songs shelves; never forward an HTTP reply.
-fn public_fields(v: &Value) -> Value {
+pub(crate) fn public_fields(v: &Value) -> Value {
     match v {
         Value::Object(obj) => Value::Object(
             obj.iter()
@@ -249,7 +249,7 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> io::Result<()> {
     let result = fetch(&version, &query, &hl, &gl)?;
     write_result(result, &mut out)
 }
-fn write_result(result: Fetch, mut out: impl Write) -> io::Result<()> {
+pub(crate) fn write_result(result: Fetch, mut out: impl Write) -> io::Result<()> {
     out.write_all(OUT)?;
     match result {
         Fetch::Data(data) => {

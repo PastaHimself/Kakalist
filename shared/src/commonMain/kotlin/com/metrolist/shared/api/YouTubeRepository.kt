@@ -586,7 +586,8 @@ class YouTubeRepository(
         params: String? = null,
         title: String? = null,
         loadAllPages: Boolean = true,
-    ): BrowsePageData = browseOperations.getBrowsePageData(browseId, params, title, loadAllPages)
+        publicBrowse: com.metrolist.shared.model.AnonymousPublicBrowse? = null,
+    ): BrowsePageData = browseOperations.getBrowsePageData(browseId, params, title, loadAllPages, publicBrowse)
 
     suspend fun getHomeSectionsContinuation(
         token: String,

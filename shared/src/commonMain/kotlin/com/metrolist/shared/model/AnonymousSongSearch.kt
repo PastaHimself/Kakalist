@@ -17,3 +17,8 @@ interface AnonymousPagedSearch:AnonymousSongSearch {
     fun resolve(scope:AnonymousQueryScope,handle:String):String?
     suspend fun page(scope:AnonymousQueryScope,ownProviderCursor:String?):String?
 }
+
+/** Fixed public first-page browse only: no cursor, arbitrary params, visitor or account capability. */
+fun interface AnonymousPublicBrowse {
+    suspend fun page(id: String, publicVersion: String, language: String, country: String): String?
+}

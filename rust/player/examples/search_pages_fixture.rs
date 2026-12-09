@@ -6,6 +6,19 @@ fn row(id: &str, label: &str) -> Value {
     json!({"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":id},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":label}]}}}],"trackingParams":"DO_NOT_FORWARD","menu":{"feedbackToken":"DO_NOT_FORWARD"}}})
 }
 fn main() -> io::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("bridge-public-browse-v1") {
+        return kakalist_player::public_browse::bridge_with(
+            io::stdin().lock(),
+            io::stdout().lock(),
+            |body| {
+                if body.get("params").is_some() || body.get("cursor").is_some() {
+                    return Err(io::Error::other("unexpected browse context"));
+                }
+                let q = json!({"responseContext":{"visitorData":"DO_NOT_FORWARD"},"contents":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{"title":{"runs":[{"text":"Charts"}]},"contents":[row("aaaaaaaaaaa","First"),row("aaaaaaaaaaa","Duplicate"),row("bbbbbbbbbbb","Second")]}}]}}});
+                kakalist_player::public_browse::response(q.to_string().as_bytes())
+            },
+        );
+    }
     if std::env::args().nth(1).as_deref() != Some("bridge-anon-search-v2") {
         return Err(io::Error::other("incorrect protocol"));
     }

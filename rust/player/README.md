@@ -361,3 +361,14 @@ handles fail closed and require starting a fresh search. A retryable ordinary
 failure may use the original Kotlin transport with the resolved cursor only
 in the same anonymous context. HTTP 401/403/429 is never retried through an
 alternative engine. No media/data or private fields are logged.
+
+### Public browse (separate, opt-in first pages)
+Set `KAKALIST_RUST_PUBLIC_BROWSE_BIN` to the absolute executable built with
+`cargo build --release --locked --features native-http` to try it in the
+original desktop Browse screen. This path only considers signed-out Charts
+and New releases roots with **no** arbitrary params. Account-aware or private
+pages, multiple tabs, navigation requiring opaque params, filters, continuations
+and unsupported renderers remain entirely on the original client. A refusal
+(401, 403, 429) is never retried via another client. Kotlin still owns the
+existing section/item/domain parsing and blocked-content policy. No signed-in
+browse, recommendations, general artist pages, or complete catalog parity is claimed.

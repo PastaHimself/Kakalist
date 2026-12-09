@@ -33,6 +33,15 @@ internal object DesktopAnonymousSearch {
         }
     }
 
+    fun configuredBrowse(setting: String? = System.getenv("KAKALIST_RUST_PUBLIC_BROWSE_BIN")): com.metrolist.shared.model.AnonymousPublicBrowse? {
+        val file = setting?.let(::File)?.takeIf { it.isAbsolute && it.isFile && it.canExecute() } ?: return null
+        return com.metrolist.shared.model.AnonymousPublicBrowse { id, version, hl, gl ->
+            val body = buildJsonObject { put("v", 1); put("id",id); put("version",version); put("hl",hl); put("gl",gl) }
+                .toString().toByteArray(Charsets.UTF_8)
+            if (body.size > 1024) null else runInterruptible(Dispatchers.IO) { invoke(file,body,"bridge-public-browse-v1") }
+        }
+    }
+
     /** Bound server cursors live only in memory; repeated provider cursors map to the same handle. */
     internal class Paged(
         private val now:()->Long=System::nanoTime,
@@ -75,8 +84,9 @@ internal object DesktopAnonymousSearch {
         }
     }
 
-    internal fun command(bin: File): ProcessBuilder {
-        val builder=ProcessBuilder(bin.absolutePath,"bridge-anon-search-v2").redirectError(ProcessBuilder.Redirect.DISCARD)
+    internal fun command(bin: File, protocol: String = "bridge-anon-search-v2"): ProcessBuilder {
+        require(protocol in setOf("bridge-anon-search-v2", "bridge-public-browse-v1"))
+        val builder=ProcessBuilder(bin.absolutePath,protocol).redirectError(ProcessBuilder.Redirect.DISCARD)
         // The native bridge needs no Git, provider, cloud, proxy or other inherited account/environment secrets.
         val env=builder.environment()
         val runtime=if (System.getProperty("os.name").startsWith("Windows",true)) env["SystemRoot"] else null
@@ -85,8 +95,8 @@ internal object DesktopAnonymousSearch {
         return builder
     }
 
-    private fun invoke(bin: File, body:ByteArray): String? {
-        val p=command(bin).start()
+    private fun invoke(bin: File, body:ByteArray, protocol: String = "bridge-anon-search-v2"): String? {
+        val p=command(bin,protocol).start()
         val pool=Executors.newFixedThreadPool(2){r->Thread(r,"kakalist-anonymous-transport").apply{isDaemon=true}}
         try {
             val write=pool.submit {DataOutputStream(p.outputStream).use { out ->

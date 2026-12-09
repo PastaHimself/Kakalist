@@ -74,6 +74,11 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         .map_err(|e| e.to_string());
     }
     #[cfg(feature = "native-http")]
+    if command == "bridge-public-browse-v1" && args.len() == 1 {
+        return kakalist_player::public_browse::bridge(io::stdin().lock(), io::stdout().lock())
+            .map_err(|e| e.to_string());
+    }
+    #[cfg(feature = "native-http")]
     if command == "bridge-anon-search-v2" && args.len() == 1 {
         return kakalist_player::search_transport::bridge_v2(
             io::stdin().lock(),

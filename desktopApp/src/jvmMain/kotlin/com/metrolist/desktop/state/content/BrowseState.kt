@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 object BrowseState {
+    private val nativePublicBrowse = com.metrolist.desktop.search.DesktopAnonymousSearch.configuredBrowse()
     private var browseLoadJob: Job? = null
     var selectedBrowseId by mutableStateOf<String?>(null)
     var selectedBrowseParams by mutableStateOf<String?>(null)
@@ -94,7 +95,7 @@ object BrowseState {
                 try {
                     val pageData =
                         withContext(Dispatchers.IO) {
-                            GlobalYouTubeRepository.instance.getBrowsePageData(browseId, params, title, loadAllPages = false)
+                            GlobalYouTubeRepository.instance.getBrowsePageData(browseId, params, title, loadAllPages = false, publicBrowse = nativePublicBrowse)
                         }
                     if (generation == requestGeneration) {
                         unfilteredBrowsePageData = pageData

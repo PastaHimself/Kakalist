@@ -148,6 +148,7 @@ internal class YouTubeBrowseOperations(
         params: String? = null,
         title: String? = null,
         loadAllPages: Boolean = true,
+        publicBrowse: com.metrolist.shared.model.AnonymousPublicBrowse? = null,
     ): BrowsePageData =
         withContext(responseDecodeDispatcher) {
             try {
@@ -156,22 +157,26 @@ internal class YouTubeBrowseOperations(
                 val setLogin =
                     browseId.startsWith("FEmusic_library") || browseId.startsWith("FEmusic_moods_and_genres") || browseId == "VLSE" ||
                         browseId == "VLRDPN"
-                val httpResponse =
-                    innerTube.browse(
-                        YouTubeClient.WEB_REMIX,
-                        browseId = browseId,
-                        params = params,
-                        setLogin = setLogin,
-                    )
-                check(httpResponse.status.isSuccess()) { "Browse failed with HTTP ${httpResponse.status.value}" }
-                val response =
-                    httpResponse.browseResponseWithVotes(
-                        innerTube,
-                        session,
-                        revision,
-                        setLogin || session.useLoginForBrowse,
-                        onAuthenticationRejected = onAuthenticationRejected,
-                    )
+                val nativeEligible = publicBrowse != null && !loadAllPages && params == null &&
+                    browseId in setOf("FEmusic_charts", "FEmusic_new_releases") && !setLogin &&
+                    !session.useLoginForBrowse && innerTube.cookie.isNullOrBlank()
+                val native = if (nativeEligible) {
+                    try {
+                        val raw = publicBrowse?.page(browseId, YouTubeClient.WEB_REMIX.clientVersion, innerTube.locale.hl, innerTube.locale.gl)
+                        val result = raw?.let { repositoryJson.decodeFromString<BrowseResponse>(it) }
+                        if (innerTube.sessionSnapshot() != session || !innerTube.cookie.isNullOrBlank())
+                            throw CancellationException("Browse session changed")
+                        result?.takeIf { it.primarySectionList() != null }
+                    } catch (e: CancellationException) { throw e }
+                      catch (e: com.metrolist.shared.model.AnonymousSearchRefused) { throw e }
+                      catch (_: Exception) { null }
+                } else null
+                val response = native ?: run {
+                    val httpResponse = innerTube.browse(YouTubeClient.WEB_REMIX, browseId = browseId, params = params, setLogin = setLogin)
+                    check(httpResponse.status.isSuccess()) { "Browse failed with HTTP ${httpResponse.status.value}" }
+                    httpResponse.browseResponseWithVotes(innerTube, session, revision, setLogin || session.useLoginForBrowse,
+                        onAuthenticationRejected = onAuthenticationRejected)
+                }
 
                 val primarySectionList = response.primarySectionList()
                 val secondarySectionList = response.secondarySectionList()
