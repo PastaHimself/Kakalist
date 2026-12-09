@@ -79,6 +79,43 @@ pub extern "system" fn Java_com_metrolist_shared_playback_RustQueueNative_planV1
     .unwrap_or(ptr::null_mut())
 }
 
+// Separate, versioned account-operation ABI. Only ordinal positions and categorical integers.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_metrolist_shared_playlist_RustAccountPlaylistNative_evaluateV1<
+    'a,
+>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    op: i32,
+    n: i32,
+    args: jni::objects::JIntArray<'a>,
+) -> jni::sys::jintArray {
+    catch_unwind(AssertUnwindSafe(|| {
+        let len = usize::try_from(env.get_array_length(&args).ok()?).ok()?;
+        let n = usize::try_from(n).ok()?;
+        if n > kakalist_player::playlist_edit::MAX || len > 2 * kakalist_player::playlist_edit::MAX
+        {
+            return None;
+        }
+        let mut a = vec![0; len];
+        env.get_int_array_region(&args, 0, &mut a).ok()?;
+        let out = match op {
+            1 if n <= len => kakalist_player::playlist_edit::plan(&a[..n], &a[n..])?,
+            2 if n == 0 && a.len() == 2 => {
+                vec![kakalist_player::playlist_edit::acknowledged(a[0], a[1]) as i32]
+            }
+            _ => return None,
+        };
+        let ret = env.new_int_array(out.len() as i32).ok()?;
+        env.set_int_array_region(&ret, 0, &out).ok()?;
+        Some(ret.into_raw())
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(ptr::null_mut())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

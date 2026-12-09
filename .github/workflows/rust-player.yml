@@ -27,6 +27,12 @@ on:
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/BrowseState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/PlaylistAlbumState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/PlaylistSongReorder.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/state/content/RustAccountPlaylistTest.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubePlaylistEdits.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlist/AccountPlaylistPolicy.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlist/RustAccountPlaylistNative.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeBrowseOperations.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/search/**'
@@ -62,6 +68,12 @@ on:
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/BrowseState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/PlaylistAlbumState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/PlaylistSongReorder.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/state/content/RustAccountPlaylistTest.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubePlaylistEdits.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlist/AccountPlaylistPolicy.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlist/RustAccountPlaylistNative.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeBrowseOperations.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/search/**'
@@ -229,6 +241,17 @@ jobs:
           s = parse(p).getroot()
           assert [s.get(x) for x in ("tests","skipped","failures","errors")] == ["1","0","0","0"],s.attrib
           PYXML
+      - name: Actual authenticated playlist operation through mock transport only
+        run: |
+          export KAKALIST_TEST_PLAYLIST_JNI="$PWD/rust/player/target/release/libkakalist_playlist_jni.so"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*RustAccountPlaylistTest'
+          python3 - <<'PYACCOUNT'
+          from pathlib import Path
+          from xml.etree.ElementTree import parse
+          p,=Path("desktopApp/build/test-results/jvmTest").glob("TEST-*RustAccountPlaylistTest.xml")
+          s=parse(p).getroot()
+          assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["2","0","0","0"],s.attrib
+          PYACCOUNT
       - name: Differential actual queue test with the built JNI library
         run: |
           export KAKALIST_TEST_PLAYLIST_JNI="$PWD/rust/player/target/release/libkakalist_playlist_jni.so"

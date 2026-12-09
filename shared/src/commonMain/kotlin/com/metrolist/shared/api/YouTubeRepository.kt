@@ -2645,7 +2645,8 @@ class YouTubeRepository(
         playlistId: String,
         setVideoId: String,
         successorSetVideoId: String?,
-    ): Result<Unit> = playlistEdits.movePlaylistSong(playlistId, setVideoId, successorSetVideoId)
+        policy: com.metrolist.shared.playlist.AccountPlaylistPolicy? = null,
+    ): Result<Unit> = playlistEdits.movePlaylistSong(playlistId, setVideoId, successorSetVideoId, policy)
 
     suspend fun removePlaylistSong(
         playlistId: String,

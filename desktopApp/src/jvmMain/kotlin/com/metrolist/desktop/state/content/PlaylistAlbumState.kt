@@ -67,6 +67,9 @@ import org.jetbrains.compose.resources.getString
 import org.koin.core.context.GlobalContext
 
 object PlaylistAlbumState {
+    private val nativePlaylistPolicy by lazy {
+        com.metrolist.shared.playlist.RustAccountPlaylistNative.configured(System.getenv("KAKALIST_RUST_PLAYLIST_POLICY_JNI"))
+    }
     private val database: MusicDatabase by lazy { GlobalContext.get().get() }
     private var playlistLoadJob: Job? = null
     private var albumLoadJob: Job? = null
@@ -731,7 +734,7 @@ object PlaylistAlbumState {
         val previous = pendingPlaylistReorder?.takeIf { it.playlistId == playlistId }
         val previousData = previous?.previousData ?: unfilteredPlaylistData
         val moving = previous?.movingSongs.orEmpty() + if (song in selectedSongs) selectedSongs else listOf(song)
-        val moves = previousData.reorderPlaylistSongs(reordered, moving) ?: return
+        val moves = previousData.reorderPlaylistSongs(reordered, moving, nativePlaylistPolicy) ?: return
         val preview = moves.lastOrNull()?.sections ?: previousData
         pendingPlaylistReorder = PendingPlaylistReorder(playlistId, moves, moving, previousData)
         unfilteredPlaylistData = preview
@@ -762,6 +765,7 @@ object PlaylistAlbumState {
                                             pending.playlistId,
                                             checkNotNull(move.setVideoId),
                                             move.successorSetVideoId,
+                                            nativePlaylistPolicy,
                                         )
                                     }
                                 }.getOrThrow()

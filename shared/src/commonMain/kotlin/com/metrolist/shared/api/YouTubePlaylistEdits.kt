@@ -474,26 +474,27 @@ internal class YouTubePlaylistEdits(
         playlistId: String,
         setVideoId: String,
         successorSetVideoId: String?,
+        policy: com.metrolist.shared.playlist.AccountPlaylistPolicy? = null,
     ): Result<Unit> =
         try {
             runSessionPlaylistEdit(playlistId) { requestTube, id, _ ->
                 val response = requestTube.movePlaylistSong(YouTubeClient.WEB_REMIX, id, setVideoId, successorSetVideoId)
                 if (response.status.value == 404) throw PlaylistNotFoundException(id)
                 if (!response.status.isSuccess()) {
-                    val text = response.bodyAsTextLimited(1024)
-                    Logger.e(
-                        "PlaylistEdits",
-                        "movePlaylistSong failed HTTP ${response.status.value} (playlist=$playlistId, set=$setVideoId, succ=$successorSetVideoId): $text",
-                    )
-                    error("Move song failed with HTTP ${response.status.value}: $text")
+                    // Don't log account playlist IDs, occurrence IDs, or server bodies on a failed write.
+                    error("Move song failed with HTTP ${response.status.value}")
                 }
-                check(response.bodyLimited<JsonObject>(SMALL_RESPONSE_LIMIT)["status"]?.jsonPrimitive?.contentOrNull == "STATUS_SUCCEEDED")
+                val status = response.bodyLimited<JsonObject>(SMALL_RESPONSE_LIMIT)["status"]?.jsonPrimitive?.contentOrNull
+                val category = when(status){null -> 0; "STATUS_SUCCEEDED" -> 1; else -> 2}
+                // Never resend a mutation. Native absence falls back to classification of THIS response.
+                val confirmed = policy?.acknowledges(response.status.value,category)
+                check(category == 1 && confirmed != false) { "Move song was not acknowledged" }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.e("PlaylistEdits", "movePlaylistSong exception", e)
+            Logger.e("PlaylistEdits", "movePlaylistSong failed: ${e::class.simpleName}")
             Result.failure(e)
         }
 

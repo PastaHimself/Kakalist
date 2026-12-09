@@ -372,3 +372,15 @@ and unsupported renderers remain entirely on the original client. A refusal
 (401, 403, 429) is never retried via another client. Kotlin still owns the
 existing section/item/domain parsing and blocked-content policy. No signed-in
 browse, recommendations, general artist pages, or complete catalog parity is claimed.
+
+### Account playlist reordering (opt-in, no native authentication)
+`KAKALIST_RUST_PLAYLIST_POLICY_JNI` selects the **absolute path** of the
+built `kakalist-playlist-jni` library for desktop playlist drag/reordering.
+Rust sees only a bounded permutation and selection of ordinal positions, not
+track IDs, playlist IDs, set-video IDs, cookies, titles or a response body.
+Kotlin validates the proposed moves against the requested order before resolving
+occurrence IDs. Kotlin alone applies the account/editability rules and sends an
+explicit existing action. A Rust check of the normalized acknowledgement can veto
+but cannot promote failure to success or resend the write. For a missing
+native library, the original Kotlin behavior remains. Synthetic mocked
+authenticated tests are not live account, library synchronization or permission parity.
