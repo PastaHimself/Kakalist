@@ -1,0 +1,11 @@
+[package]
+name = "kakalist-playlist-c"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+license = "GPL-3.0-only"
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+[dependencies]
+kakalist-player = {path = "..", default-features = false}

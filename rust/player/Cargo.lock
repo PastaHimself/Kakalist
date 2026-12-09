@@ -351,6 +351,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kakalist-playlist-c"
+version = "0.1.0"
+dependencies = [
+ "kakalist-player",
+]
+
+[[package]]
 name = "kakalist-playlist-jni"
 version = "0.1.0"
 dependencies = [

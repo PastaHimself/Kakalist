@@ -183,3 +183,24 @@ rust/player/scripts/build_android_jni.sh "$PWD/build/kakalist-jni"
 The opt-in build packages locally built arm64-v8a and x86_64 libraries. Its instrumentation case sends an original UTF‑16 playlist through the existing ContentResolver import with no personal storage or account; it checks an inaccessible file reference is still rejected. The independent hosted Android gate checks APK contents and runs that test on a disposable x86_64 emulator. Source wiring or a Linux JNI test alone do **not** show that Android works. The development VPS has no Android SDK or emulator and its attempted app build stopped at SDK discovery. Check the Android workflow on the exact PR head for build/device status. No physical phone, iOS bridge, Android audio or background playback is claimed.
 
 The desktop JUnit parity gate requires a non-null *native* parse (no unnoticed fallback), then compares real picker output against Kotlin for UTF-8, UTF-8 BOM, UTF-16LE/BE with BOM, emoji, non-Latin labels, duplicate entries, bounds, non-M3U and missing-library behavior. The `jni` dependency is pinned to 0.21.1; a point-in-time exact-version OSV query for all 117 locked registry packages matched no published advisories. This is not a security guarantee.
+
+## C ABI for Apple and foreign runtimes
+
+`capi/include/kakalist_playlist.h` is the versioned C contract. The caller owns the input bytes and an initially zeroed `KakalistPlaylistReply`. A successful parse transfers an immutable read-only buffer (at most 8 MiB); copy/read it before calling `kakalist_playlist_free_v1` on the same struct. Never free it with the platform allocator, copy ownership, or modify its pointer/length. Release clears the struct so the same cleared slot can be freed again. The native parser neither writes the input nor opens files, URLs or accounts. C reports distinct statuses for invalid arguments, bounds, input rejection and caught panic. C pointers must be valid; no C library can safely inspect an arbitrary caller pointer. JNI and C share one bounded Rust parser and Kotlin record-decoder contract.
+
+**Linux C reproduction:** `cargo build --release --locked -p kakalist-playlist-c && scripts/smoke_cabi.sh target/release`. An independently compiled C consumer covers 1,000 allocate/parse/release cycles, exact UTF‑8 labels and duplicate ordering, an occupied slot, null pointers, oversize and bad input. This is a C consumer test, **not** an Apple device test.
+
+**Apple:** the existing import UI calls the platform wrapper before its unchanged `importableTracks` policy. Default builds choose the existing Kotlin parser and do not link the Rust library. An explicitly enabled build uses Kotlin/Native C interop with the platform-specific Rust static archive; input is pinned just for parsing, output is copied before releasing in a `finally` block. On an ARM Mac with Xcode and the relevant iOS simulator runtime:
+
+```sh
+# From repository root
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+rust/player/scripts/build_apple_playlist.sh "$PWD/build/kakalist-apple"
+export ORG_GRADLE_PROJECT_kakalistRustIosPlaylist=true
+export ORG_GRADLE_PROJECT_kakalistRustIosLibDir="$PWD/build/kakalist-apple"
+./gradlew --no-scan :shared:iosSimulatorArm64Test --device "$SIMULATOR_UDID" --tests '*IosRustPlaylistTest*'
+```
+
+The fork's separate public macOS workflow builds both device/simulator archives, runs the iOS import contract on a disposable simulator, and attempts to build and launch the actual app there with distribution signing disabled. One does not prove the other. Until the exact workflow head passes, Apple runtime compatibility remains **unverified**. There is no physical-device signing/deployment, App Store release, Rust audio session, or background playback in this stage. Remove the two properties to revert.
+
+Local cross-build evidence: the device and simulator archives each contained 361 ARM64 Mach-O objects. Their recorded target platforms were exclusively iOS (2) and iOS Simulator (7), respectively. Both opt-in Gradle definition generators ran with these archives. This verifies target separation and packaging inputs, not linking the app or running it on Apple hardware.

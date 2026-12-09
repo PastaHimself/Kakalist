@@ -39,6 +39,6 @@ name = "range_fixture"
 required-features = ["native-http"]
 
 [workspace]
-members = ["jni"]
+members = ["jni", "capi"]
 default-members = ["."]
 resolver = "2"

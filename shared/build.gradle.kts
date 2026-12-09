@@ -309,6 +309,9 @@ val bundledLanguageTags =
         .sorted()
         .toList()
 
+val rustIosPlaylistOn = providers.gradleProperty("kakalistRustIosPlaylist").orNull?.toBooleanStrict() ?: false
+val rustIosPlaylistArchiveDir = providers.gradleProperty("kakalistRustIosLibDir").orNull
+
 kotlin {
     android {
         namespace = "com.metrolist.shared"
@@ -335,6 +338,28 @@ kotlin {
         iosArm64(),
         iosSimulatorArm64(),
     ).forEach { iosTarget ->
+        if (rustIosPlaylistOn) {
+            val directory=rustIosPlaylistArchiveDir?.let(::file) ?: error("Set kakalistRustIosLibDir to verified target archives")
+            val archive=directory.resolve("${iosTarget.name}/libkakalist_playlist_c.a")
+            require(archive.isFile) { "Missing Rust playlist archive for ${iosTarget.name}" }
+            val defTemplate = project.file("src/iosMain/cinterop/rustPlaylist.def")
+            val targetName = iosTarget.name
+            val includeDef = tasks.register<WriteProperties>("writeRustPlaylistDef" + targetName.replaceFirstChar { it.uppercase() }) {
+                inputs.file(defTemplate)
+                inputs.file(archive)
+                destinationFile.set(layout.buildDirectory.file("rust-playlist/" + targetName + "/rustPlaylist.def"))
+                defTemplate.readLines().filter { it.contains('=') }.forEach { line ->
+                    property(line.substringBefore('=').trim(), line.substringAfter('=').trim())
+                }
+                // Embed the platform archive in its klib; the app needs no separate -force_load or dylib.
+                property("staticLibraries", archive.name)
+                property("libraryPaths", archive.parentFile.absolutePath)
+            }
+            iosTarget.compilations.getByName("main").cinterops.create("rustPlaylist") {
+                definitionFile.set(includeDef.flatMap { it.destinationFile })
+                compilerOpts("-I"+rootProject.file("rust/player/capi/include").absolutePath)
+            }
+        }
         iosTarget.compilations.getByName("main").cinterops.create("playbackObservation") {
             definitionFile.set(project.file("src/iosMain/cinterop/playbackObservation.def"))
         }
@@ -352,6 +377,8 @@ kotlin {
     applyDefaultHierarchyTemplate()
 
     sourceSets {
+        getByName("iosMain").kotlin.srcDir(if(rustIosPlaylistOn)"src/rustPlaylistIosEnabled/kotlin" else "src/rustPlaylistIosDisabled/kotlin")
+        if(rustIosPlaylistOn)getByName("iosTest").kotlin.srcDir("src/rustPlaylistIosEnabledTest/kotlin")
         all {
             languageSettings.optIn("kotlin.RequiresOptIn")
             languageSettings.optIn("kotlin.ExperimentalStdlibApi")
@@ -1094,5 +1121,8 @@ tasks.register<Test>("rustPublicMediaTest") {
     val desktop = tasks.named<Test>("desktopTest").get()
     testClassesDirs = desktop.testClassesDirs
     classpath = desktop.classpath
-    filter { includeTestsMatching("com.metrolist.shared.playback.ffmpeg.DesktopPublicMediaTest") }
+    filter {
+        includeTestsMatching("com.metrolist.shared.playback.ffmpeg.DesktopPublicMediaTest")
+        includeTestsMatching("com.metrolist.shared.playlistimport.NativePlaylistFrameTest")
+    }
 }

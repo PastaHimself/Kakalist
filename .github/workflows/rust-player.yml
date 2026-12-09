@@ -4,6 +4,8 @@ on:
     paths:
       - 'rust/player/**'
       - 'shared/build.gradle.kts'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
+      - 'shared/src/commonTest/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrameTest.kt'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/RustPlaylistNative.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/DesktopRustJniTest.kt'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/ffmpeg/HttpRangeInputStream.kt'
@@ -30,6 +32,8 @@ on:
     paths:
       - 'rust/player/**'
       - 'shared/build.gradle.kts'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
+      - 'shared/src/commonTest/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrameTest.kt'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/RustPlaylistNative.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/DesktopRustJniTest.kt'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/ffmpeg/HttpRangeInputStream.kt'
@@ -150,13 +154,16 @@ jobs:
         run: |
           export KAKALIST_TEST_RANGE_FIXTURE="$PWD/rust/player/target/release/examples/range_fixture"
           test -x "$KAKALIST_TEST_RANGE_FIXTURE"
-          ./gradlew --no-scan :shared:rustPublicMediaTest --tests '*controlledSourceFeedsRealPlayerAndProducesPcm' --tests '*refusalInvalidRangeAndCancellationStayBounded' --tests '*generatedVorbisWithIndependentFileAndBothRangeControls'
+          ./gradlew --no-scan :shared:rustPublicMediaTest --tests '*controlledSourceFeedsRealPlayerAndProducesPcm' --tests '*refusalInvalidRangeAndCancellationStayBounded' --tests '*generatedVorbisWithIndependentFileAndBothRangeControls' --tests '*NativePlaylistFrameTest'
           python3 - <<'PYXML'
           from pathlib import Path
           from xml.etree.ElementTree import parse
           p, = Path("shared/build/test-results/rustPublicMediaTest").glob("TEST-*DesktopPublicMediaTest.xml")
           suite = parse(p).getroot()
           assert [suite.get(x) for x in ("tests","skipped","failures","errors")] == ["3","0","0","0"],suite.attrib
+          f,=Path("shared/build/test-results/rustPublicMediaTest").glob("TEST-*NativePlaylistFrameTest.xml")
+          f=parse(f).getroot()
+          assert [f.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],f.attrib
           PYXML
       - name: Verify in-process Rust JNI through the actual desktop import
         run: |
@@ -172,3 +179,7 @@ jobs:
           s = parse(p).getroot()
           assert [s.get(x) for x in ("tests","skipped","failures","errors")] == ["1","0","0","0"],s.attrib
           PYXML
+      - name: Run the foreign C ownership and bounds consumer on Linux
+        run: |
+          cargo build --manifest-path rust/player/Cargo.toml --locked --release -p kakalist-playlist-c
+          rust/player/scripts/smoke_cabi.sh "$PWD/rust/player/target/release"
