@@ -16,3 +16,6 @@ pub mod media_range;
 
 pub mod bounded_playlist;
 pub mod queue_edit;
+
+#[cfg(feature = "room-library")]
+pub mod room_library;

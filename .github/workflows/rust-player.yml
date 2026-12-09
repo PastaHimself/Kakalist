@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'rust/player/**'
+      - 'shared/schemas/com.metrolist.shared.db.MusicDatabase/69.json'
       - 'shared/build.gradle.kts'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/MusicQueue.kt'
@@ -87,10 +88,10 @@ jobs:
       - name: Build and verify playlist compatibility
         run: |
           cargo +1.85.1 fmt --check
-          cargo +1.85.1 clippy --locked --all-features --all-targets -- -D warnings
+          cargo +1.85.1 clippy --locked --features native-http,x11-ui --all-targets -- -D warnings
           cargo +1.85.1 build --release --locked
           cargo +1.85.1 test --locked
-          cargo +1.85.1 test --all-features --locked
+          cargo +1.85.1 test --features native-http,x11-ui --locked
       - name: Verify playback with generated audio
         run: |
           if ! command -v ffplay || ! command -v ffprobe; then
@@ -112,6 +113,25 @@ jobs:
           java-version: '25'
       - name: Compare native output with the Kotlin reference on a real JVM
         run: scripts/smoke_jvm.sh ./target/release/kakalist
+
+  room-catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: rust/player
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify full-feature build on the patched SQLite binding's supported toolchain
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal --component clippy
+          cargo +1.89.0 clippy --all-features --all-targets --locked -- -D warnings
+          cargo +1.89.0 test --all-features --locked
+          cargo +1.89.0 build --locked --release --features room-library --bin kakalist
+      - name: Full current-schema synthetic offline import, rollback and privacy
+        run: python3 scripts/smoke_room.py target/release/kakalist
 
   desktop-import-parity:
     runs-on: ubuntu-24.04

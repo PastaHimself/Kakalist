@@ -9,6 +9,8 @@ use std::process::ExitCode;
 
 const HELP: &str = "Kakalist native offline playlist player
   kakalist library list | import PLAYLIST | inspect ID | play ID [--start N] | export ID NEW_FILE
+  kakalist library room import NAME EXPORTED_ROOM_DB | list | playlists NAME | tracks NAME PLAYLIST_ID
+  kakalist library room albums NAME | album-tracks NAME ALBUM_ID | song-artists NAME SONG_ID
   kakalist inspect PLAYLIST
   kakalist export PLAYLIST NEW_FILE
   kakalist play PLAYLIST [--start N] [--allow-outside]
@@ -82,6 +84,12 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
     if command == "library" {
         use kakalist_player::library::Library;
         let lib = Library::open_default().map_err(|e| e.to_string())?;
+        if args.get(1).and_then(|v| v.to_str()) == Some("room") {
+            #[cfg(feature = "room-library")]
+            return kakalist_player::room_library::command(&lib, &args[2..]);
+            #[cfg(not(feature = "room-library"))]
+            return Err("rebuild the CLI with --features room-library".into());
+        }
         match (args.get(1).and_then(|v| v.to_str()), args.len()) {
             (Some("list"), 2) => {
                 let ix = lib.list().map_err(|e| e.to_string())?;

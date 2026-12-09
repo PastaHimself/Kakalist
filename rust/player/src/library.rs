@@ -171,6 +171,10 @@ fn staging(dir: &Path) -> io::Result<(Temporary, File)> {
     }
 }
 impl Library {
+    #[cfg(feature = "room-library")]
+    pub(crate) fn directory(&self) -> &Path {
+        &self.root
+    }
     pub fn open_default() -> io::Result<Self> {
         Self::open(default_dir()?)
     }

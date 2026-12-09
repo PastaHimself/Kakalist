@@ -220,3 +220,30 @@ To reproduce the differential run with the actual native library: set `KAKALIST_
 `-PkakalistRustQueueJni=true` independently enables the Rust planner in the `ExoPlaybackPlayer` that `MusicService` constructs. Pass `-PkakalistRustJniLibDir=<verified directory>` exactly as for playlist JNI. The two flags are independent and both default off. Android loads only its packaged library; no user URI or path is used. Service/session callbacks, audio engine, track resolution, undo objects and foreground lifecycle remain Kotlin/Media3.
 
 The fork's device gate builds app and test APKs, checks native exports/ABI packaging, and requires two instrumented tests on fresh x86_64 Android: the ContentResolver playlist path and the actual Exo player with duplicate occurrences. The latter loads synthetic queue entries **without preparing or starting playback**, asserts three successful native edit callbacks, exact selection and no playback request, and releases the player on the main looper. This is an in-process test of the real service-owned player class, not a foreground-service, physical-device, media-key, or audio-output certification.
+
+## Room saved-library import (offline native catalog)
+This optional CLI feature migrates saved music metadata into a named, separate Rust-owned SQLite catalog in the same private profile as the offline M3U library. It never changes the Kotlin database or replaces an existing catalog. It is not account sync or a full backup restore.
+
+```sh
+cd rust/player
+rustup toolchain install 1.89.0 --profile minimal
+cargo +1.89.0 build --locked --release --features room-library --bin kakalist
+target/release/kakalist library room version
+target/release/kakalist library room import my-library /path/to/my-own-exported-song.db
+target/release/kakalist library room list
+target/release/kakalist library room playlists my-library
+target/release/kakalist library room tracks my-library PLAYLIST_ID
+target/release/kakalist library room song-detail my-library SONG_ID
+target/release/kakalist library room song-artists my-library SONG_ID
+target/release/kakalist library room album-tracks my-library ALBUM_ID
+```
+
+**Input:** use only your own closed, exported standalone Room v69 database (matching checked-in schema identity). Do not point at the active application database. Unsupported versions, live WAL/journal sidecars, symlinks, invalid field types, oversized inputs and unresolved relationships fail rather than migrating partially. No other version is inferred. An owner-only Unix profile is required; Linux is tested. This does not import ZIPs, downloads or actual audio.
+
+**Included:** explicitly saved/liked songs, bookmarked playlists, saved/bookmarked/liked albums, bookmarked artists and metadata required by those songs/playlists/albums. Song ID/title/liked flag/duration/direct album hint; artist/album/playlist ID and display label; ordered song–artist, album–artist, song–album relationships; duplicate playlist occurrences with their own persistent IDs in original `(position,id)` order. A direct album ID with no matching source album remains a hint, not fabricated album metadata. The on-disk catalog has an independent application ID and format version 1. CLI browse commands emit JSON arrays, preserving Unicode and escaping control characters.
+
+**Excluded:** tokens, cookies, pending account operation fields, endpoint parameters, timestamps, listening/search histories, playback position, cached-only/recommended records, URLs/artwork, custom metadata overrides, settings and media files. Only fixed projected columns go through Rust; raw database pages are never copied into the target. Imports are bounded to 512 MiB source / 750,000 source catalog rows / 250,000 output rows / 64 MiB text, with native query deadlines. Use only trusted exports, not arbitrary files.
+
+**Publication:** validate the source and write one private staging database inside a transaction; enforce foreign keys; close and sync; publish through a same-directory non-overwriting hard link. On ordinary validation failure no named partial catalog is left. A killed process can leave an unlisted staging file. An existing catalog is never overwritten. To retain two snapshots use two names; the native M3U library is unaffected. Browsing ownership, mobile native UI and playing remote song IDs remain separate parity gates.
+
+**Compiler/security:** the existing player, JNI, C and HTTP/X11 features retain Rust 1.85. The optional catalog feature requires Rust 1.89 for pinned `rusqlite 0.43.0` / `libsqlite3-sys 0.40.0` (bundled SQLite 3.54.1), with an explicit minimum-engine guard before external file opening. This was chosen instead of the older compiler-compatible binding because of [upstream SQLite fixes for crafted databases](https://www.sqlite.org/cves.html). Query-only source, no extensions or user SQL, schema checks, bounds and a modern engine reduce risk, not eliminate it. The separate fork CI gate runs full-feature lint/tests and `python3 scripts/smoke_room.py target/release/kakalist` using the real schema and entirely synthetic records. No personal catalog is required for tests.
