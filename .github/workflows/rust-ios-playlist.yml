@@ -8,6 +8,7 @@ on:
       - 'rust/player/capi/**'
       - 'rust/player/scripts/build_apple_playlist.sh'
       - 'rust/player/scripts/prepare_apple_jdk.sh'
+      - 'rust/player/scripts/prefetch_gradle_wrapper.py'
       - 'shared/build.gradle.kts'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
       - 'shared/src/iosMain/cinterop/rustPlaylist.def'
@@ -50,6 +51,7 @@ jobs:
           python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay"
           mkdir -p "$RUNNER_TEMP/kakalist-gradle/init.d"
           cp "$RUNNER_TEMP/kakalist-foojay/plugin.init.gradle" "$RUNNER_TEMP/kakalist-gradle/init.d/"
+          python3 rust/player/scripts/prefetch_gradle_wrapper.py "$RUNNER_TEMP/kakalist-gradle"
           echo "GRADLE_USER_HOME=$RUNNER_TEMP/kakalist-gradle" >> "$GITHUB_ENV"
           echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
       - name: Boot an isolated iPhone simulator and exercise the real import contract

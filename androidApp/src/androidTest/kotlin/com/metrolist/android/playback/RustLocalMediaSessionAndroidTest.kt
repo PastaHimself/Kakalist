@@ -110,6 +110,11 @@ class RustLocalMediaSessionAndroidTest {
             check(!main { app.recovery.isRecovering }) { "Original application is in startup recovery" }
             runBlocking { withTimeout(45_000) { app.startup.await() } }
             assertTrue("Original App startup completed without playback infrastructure", main { app.infrastructureReady })
+            // Fresh installs deliberately disable both playback services until onboarding finishes.
+            // Use the same real completion method as the UI, declining crash reports. Never toggle
+            // a PackageManager component directly and never do this on a user's device.
+            main { if (!app.onboardingManager.isComplete) app.completeOnboarding(sendCrashReports = false) }
+            assertTrue("Real app onboarding must permit local playback", main { app.onboardingManager.isComplete })
             tone(fixture)
             val component = ComponentName(context, MusicService::class.java)
             bound =
