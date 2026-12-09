@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const HELP: &str = "Kakalist native offline playlist player
+  kakalist library list | import PLAYLIST | inspect ID | play ID [--start N] | export ID NEW_FILE
   kakalist inspect PLAYLIST
   kakalist export PLAYLIST NEW_FILE
   kakalist play PLAYLIST [--start N] [--allow-outside]
@@ -46,11 +47,47 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         println!("{HELP}");
         return Ok(());
     }
+    if command == "library" {
+        use kakalist_player::library::Library;
+        let lib = Library::open_default().map_err(|e| e.to_string())?;
+        match (args.get(1).and_then(|v| v.to_str()), args.len()) {
+            (Some("list"), 2) => {
+                let ix = lib.list().map_err(|e| e.to_string())?;
+                for e in ix.entries {
+                    println!("{}\t{}\t{}", e.id, e.name().escape_debug(), e.tracks);
+                }
+                for w in ix.warnings {
+                    eprintln!("Warning: {w}");
+                }
+                return Ok(());
+            }
+            (Some("import"), 3) => {
+                let i = lib.import(Path::new(&args[2])).map_err(|e| e.to_string())?;
+                println!(
+                    "{}\t{}\t{}",
+                    i.entry.id,
+                    if i.replaced { "updated" } else { "imported" },
+                    i.entry.tracks
+                );
+                return Ok(());
+            }
+            (Some(op @ ("export" | "inspect" | "play")), n) if n >= 3 => {
+                let (e, l) = lib
+                    .load(args[2].to_str().ok_or("invalid ID")?)
+                    .map_err(|e| e.to_string())?;
+                return dispatch(op, &args[1..], &e.source, l);
+            }
+            _ => return Err(HELP.into()),
+        }
+    }
     if !matches!(command, "inspect" | "export" | "play") || args.len() < 2 {
         return Err(HELP.into());
     }
     let src = Path::new(&args[1]);
     let list = Playlist::open(src).map_err(|e| format!("cannot read playlist: {e}"))?;
+    dispatch(command, &args, src, list)
+}
+fn dispatch(command: &str, args: &[OsString], src: &Path, list: Playlist) -> Result<(), String> {
     match command {
         "inspect" if args.len() == 2 => {
             let mut out = io::stdout().lock();

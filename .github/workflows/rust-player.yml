@@ -30,7 +30,7 @@ jobs:
       - name: Build and verify playlist compatibility
         run: |
           cargo +1.85.1 fmt --check
-          cargo +1.85.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.85.1 clippy --locked --all-features --all-targets -- -D warnings
           cargo +1.85.1 build --release --locked
           cargo +1.85.1 test --locked
       - name: Verify playback with generated audio
@@ -40,3 +40,9 @@ jobs:
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
           cargo +1.85.1 test --locked -- --ignored
+      - name: Exercise native Linux playlist window on an isolated display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool fontconfig fonts-dejavu-core
+          cargo +1.85.1 build --locked --features x11-ui --bin kakalist-ui
+          xvfb-run -a python3 scripts/smoke_x11.py ./target/debug/kakalist-ui
