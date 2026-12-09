@@ -1,5 +1,7 @@
 #[path = "canvas.rs"]
 mod canvas;
+#[path = "native_transport.rs"]
+mod native_transport;
 #[path = "session.rs"]
 mod session;
 use canvas::*;
@@ -27,6 +29,8 @@ struct View {
     input: Option<String>,
     status: String,
     session: Session,
+    native_mode: bool,
+    native: Option<native_transport::NativeSession>,
 }
 impl View {
     fn load(&mut self) {
@@ -70,6 +74,19 @@ impl View {
     fn play(&mut self) {
         if let Some(e) = self.entries.get(self.selected) {
             if self.song < e.tracks {
+                if self.native_mode {
+                    self.native.take();
+                    if let Some(list) = &self.list {
+                        match native_transport::NativeSession::start(&e.source, list, self.song) {
+                            Ok(n) => {
+                                self.native = Some(n);
+                                self.status = "Opening local audio".into();
+                            }
+                            Err(e) => self.status = e,
+                        }
+                    }
+                    return;
+                }
                 match self.session.play(&e.id, self.song + 1) {
                     Ok(()) => self.status = format!("Starting {}", e.name()),
                     Err(err) => self.status = err.to_string(),
@@ -80,6 +97,7 @@ impl View {
         }
     }
     fn stop(&mut self) {
+        self.native.take();
         self.session.stop();
         self.status = "Stopped".into();
     }
@@ -89,7 +107,18 @@ impl View {
         let split = w * 2 / 5;
         let rows = ((h - 150) / 30).max(1) as usize;
         c.rect(0, 0, w, h, BG);
-        c.label(16, 8, w - 12, 25.0, TEXT, "Kakalist   /   Local music");
+        c.label(
+            16,
+            8,
+            w - 12,
+            25.0,
+            TEXT,
+            if self.native_mode {
+                "Local music   Space: pause   J/L: seek   P/N: track"
+            } else {
+                "Kakalist   /   Local music"
+            },
+        );
         for (x, t) in [
             (16, "Import [I]"),
             (160, "Play [Enter]"),
@@ -196,7 +225,7 @@ fn worker(id: &str, n: usize) -> Result<()> {
 pub fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--help") {
-        println!("kakalist-ui [--import PLAYLIST]\nI: import path; Ctrl+V: paste; left/right: playlist; up/down: track; Enter: play; Esc: stop.");
+        println!("kakalist-ui [--import PLAYLIST]\nI: import path; Ctrl+V: paste; left/right: playlist; up/down: track; Enter: play; Esc: stop.\nKAKALIST_NATIVE_TRANSPORT=1: Space pause/resume, J/L ±2 s, P/N previous/next. Requires mpv.");
         return Ok(());
     }
     if let [flag, id, n] = args.as_slice() {
@@ -286,6 +315,8 @@ pub fn run() -> Result<()> {
         input: None,
         status: "I: import   ·   ← → playlist   ·   ↑ ↓ track   ·   Enter: play".into(),
         session: Session::new(),
+        native_mode: std::env::var("KAKALIST_NATIVE_TRANSPORT").as_deref() == Ok("1"),
+        native: None,
     };
     v.refresh(None)?;
     if let Some(p) = import {
@@ -402,6 +433,18 @@ pub fn run() -> Result<()> {
                     } else {
                         match sym {
                             0x69 | 0x49 => v.input = Some(String::new()),
+                            0x20 | 0x6a | 0x6c | 0x6e | 0x70 if v.native_mode => {
+                                use native_transport::Input::*;
+                                if let Some(a) = &v.native {
+                                    a.input(match sym {
+                                        0x20 => Toggle,
+                                        0x6a => Seek(-2000),
+                                        0x6c => Seek(2000),
+                                        0x6e => Next,
+                                        _ => Previous,
+                                    });
+                                }
+                            }
                             0xff0d => v.play(),
                             0xff1b => v.stop(),
                             0xff51 => {
@@ -428,7 +471,12 @@ pub fn run() -> Result<()> {
                 _ => {}
             }
         }
-        if let Some(m) = v.session.poll() {
+        if let Some(m) = v
+            .native
+            .as_ref()
+            .and_then(|n| n.poll())
+            .or_else(|| v.session.poll())
+        {
             v.status = m;
             dirty = true;
         }

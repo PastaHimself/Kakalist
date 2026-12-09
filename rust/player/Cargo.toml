@@ -18,7 +18,7 @@ path = "src/main.rs"
 default = []
 room-library = ["dep:rusqlite", "dep:serde_json"]
 native-http = ["dep:ureq", "dep:serde_json"]
-x11-ui = ["dep:x11rb", "dep:swash", "dep:rustix"]
+x11-ui = ["dep:x11rb", "dep:swash", "dep:rustix", "dep:serde_json"]
 
 [dependencies]
 rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "limits", "hooks"], optional = true }

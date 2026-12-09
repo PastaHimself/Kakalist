@@ -19,3 +19,4 @@ pub mod queue_edit;
 
 #[cfg(feature = "room-library")]
 pub mod room_library;
+pub mod transport;

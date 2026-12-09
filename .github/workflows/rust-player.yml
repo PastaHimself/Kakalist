@@ -102,9 +102,10 @@ jobs:
       - name: Exercise native Linux playlist window on an isolated display
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool fontconfig fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool fontconfig fonts-dejavu-core mpv
           cargo +1.85.1 build --locked --features x11-ui --bin kakalist-ui
           xvfb-run -a python3 scripts/smoke_x11.py ./target/debug/kakalist-ui
+          xvfb-run -a python3 scripts/smoke_transport.py ./target/debug/kakalist-ui
 
       - name: Use JDK 25 for the desktop bridge
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -141,6 +142,10 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+      - name: Resolve the exact official Gradle toolchain plugin from verified artifacts
+        run: |
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay"
+          echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
       - name: Verify pinned FFmpeg/JNI Maven inputs before starting the native compilation
         run: python3 rust/player/scripts/prefetch_desktop_jars.py "$RUNNER_TEMP/ffmpeg-build/downloads"
       - name: Prepare the pinned desktop FFmpeg dependency required by the app
@@ -159,7 +164,7 @@ jobs:
         run: |
           export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
           test -x "$KAKALIST_TEST_RUST_BIN"
-          ./gradlew --no-scan :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest' \
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest' \
             --tests '*DesktopRustSearchTest.providerPageToActualClickHandoff' \
             --tests '*DesktopRustSearchTest.invalidResultsAndFailuresFallBackButCancellationPropagates' \
             --tests '*DesktopRustSearchTest.nativeTransportRulesAndFallbackAreAccountSafe'
@@ -180,7 +185,7 @@ jobs:
         run: |
           export KAKALIST_TEST_RANGE_FIXTURE="$PWD/rust/player/target/release/examples/range_fixture"
           test -x "$KAKALIST_TEST_RANGE_FIXTURE"
-          ./gradlew --no-scan :shared:rustPublicMediaTest --tests '*controlledSourceFeedsRealPlayerAndProducesPcm' --tests '*refusalInvalidRangeAndCancellationStayBounded' --tests '*generatedVorbisWithIndependentFileAndBothRangeControls' --tests '*NativePlaylistFrameTest'
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :shared:rustPublicMediaTest --tests '*controlledSourceFeedsRealPlayerAndProducesPcm' --tests '*refusalInvalidRangeAndCancellationStayBounded' --tests '*generatedVorbisWithIndependentFileAndBothRangeControls' --tests '*NativePlaylistFrameTest'
           python3 - <<'PYXML'
           from pathlib import Path
           from xml.etree.ElementTree import parse
@@ -197,7 +202,7 @@ jobs:
           cargo build --manifest-path rust/player/Cargo.toml --locked --release -p kakalist-playlist-jni
           export KAKALIST_TEST_PLAYLIST_JNI="$PWD/rust/player/target/release/libkakalist_playlist_jni.so"
           test -s "$KAKALIST_TEST_PLAYLIST_JNI"
-          ./gradlew --no-scan :desktopApp:jvmTest --tests '*DesktopRustJniTest'
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*DesktopRustJniTest'
           python3 - <<'PYXML'
           from pathlib import Path
           from xml.etree.ElementTree import parse
@@ -209,7 +214,7 @@ jobs:
         run: |
           export KAKALIST_TEST_PLAYLIST_JNI="$PWD/rust/player/target/release/libkakalist_playlist_jni.so"
           test -s "$KAKALIST_TEST_PLAYLIST_JNI"
-          ./gradlew --no-scan :shared:rustQueueParityTest :shared:rustBundledQueueTest
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :shared:rustQueueParityTest :shared:rustBundledQueueTest
           python3 - <<'PYQUEUE'
           import pathlib,xml.etree.ElementTree as E
           p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustQueueParityTest.xml")
