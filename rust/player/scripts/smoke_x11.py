@@ -67,7 +67,7 @@ def main(ui):
         raise RuntimeError("run via xvfb-run -a, never on an existing graphical session")
     with tempfile.TemporaryDirectory(prefix="kakalist-window-") as tmp:
         t = Path(tmp)
-        env = dict(os.environ, KAKALIST_LIBRARY_DIR=str(t/"library"), SDL_AUDIODRIVER="dummy")
+        env = dict(os.environ,KAKALIST_NATIVE_TRANSPORT="0", KAKALIST_LIBRARY_DIR=str(t/"library"), SDL_AUDIODRIVER="dummy")
         source = t/"input.m3u"
         with wave.open(str(t/"sound.wav"), "wb") as f:
             f.setparams((1, 2, 8000, 0, "NONE", "not compressed"))

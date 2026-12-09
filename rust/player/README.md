@@ -5,7 +5,7 @@ This is a staged Rust migration, not a replacement for the Android, iOS or deskt
 
 ## Try it
 
-From this directory, use Rust 1.85 or later. Only playback needs FFmpeg's `ffprobe` and `ffplay` on PATH and a working audio device. The headless path needs no display; the optional Linux interface is built separately.
+From this directory, use Rust 1.85 or later. CLI playback needs FFmpeg's `ffprobe` and `ffplay` on PATH and a working audio device. The headless path needs no display; the optional Linux interface is built separately.
 
 ```sh
 cargo build --release --locked
@@ -256,7 +256,7 @@ Build the existing window with `cargo +1.85.1 build --locked --release --feature
 KAKALIST_NATIVE_TRANSPORT=1 target/release/kakalist-ui --import /path/to/local.m3u
 ```
 
-Enter starts the selected occurrence. Space pauses/resumes; J and L seek backward/forward two seconds; P and N select the previous/next occurrence; Escape stops. Pressing P on the first track restarts it. The status shows output-reported position, duration and decoded sample rate. Unset the environment variable to retain the previous ffplay path.
+Enter starts the selected occurrence. Space pauses/resumes; J and L seek backward/forward two seconds; P and N select the previous/next occurrence; Escape stops. Pressing P on the first track restarts it. The status shows output-reported position, duration and decoded sample rate. Press R to explicitly restore the last confirmed saved session. Native transport is now the default **only in this optional Rust window**; set `KAKALIST_NATIVE_TRANSPORT=0` to retain its previous ffplay path.
 
 Rust owns the selected occurrence, queue progression/EOF, paused intent, seek target/confirmation, generations, cancellation and failures. mpv decodes and supplies the OS audio sink/position; a reported playhead is **not** a sample-accurate DAC timestamp. Loading or failed media is never counted as successful output. Repeated identical media paths remain separate occurrences. Each occurrence has a separate backend process and owner-only local IPC directory; stop/close kills and reaps that process, including a paused or unresponsive backend. This route accepts canonical local WAV/FLAC/Ogg/MP3 files only under the selected playlist directory; no URL playlists, configuration files, scripts, automatic sidecars or network provider are passed to mpv. Unknown containers leave the original mode available.
 
@@ -428,3 +428,10 @@ With an explicitly installed JNI library selected via `KAKALIST_RUST_SCROBBLE_JN
 
 ### Optional desktop FCast v3
 `KAKALIST_RUST_FCAST_JNI_LIB` opts the existing desktop casting manager into Rust frame sizing, resume versus replay, send versus hold seek, and current-vs-superseded receiver status decisions. Original Kotlin/JmDNS performs discovery, owns the TCP connection and media proxy, negotiates v3, interprets metadata and applies state changes. Native code receives numbers, never the proxy media URL, request headers, credentials or receiver address. Other casting protocols and defaults are unchanged. The loopback protocol test covers replacements and replay. A separate non-skippable Linux private-network smoke exercises the original discovery/client against a synthetic receiver; no external network, real audio, account, multicast on physical interfaces or hardware receiver is involved.
+
+## Offline application session v1
+The native window uses `library::app_session::ApplicationSessionV1` as the owner of the ordered queue, playback occurrence, observed playhead and private profile lease. On startup the window never plays automatically. Enter starts a selection; R resumes the saved occurrence, including its persisted paused/playing state. The saved M3U source file may be removed after import. The selected local media must still exist inside the playlist's directory, and the normalized playlist and duration must match. Changed or corrupt state fails visibly rather than jumping to an unrelated track.
+
+Backend contract: `start(library, playlist_id, zero_based_occurrence)` or `restore(library)` acquires a single-writer lease. Resolve `media()`, report `open(generation,duration_ms)`, execute an optional `resume_point()` and deliver actual decoder `observed(generation, position_ms)`. Seek intent/stale generations cannot overwrite confirmed playback. Notify pause acknowledgement, EOF or an explicit queue jump before reading the next occurrence; flush on shutdown. The versioned 161-byte cursor contains no track URLs or titles. It is checksum-validated (integrity, not authentication), written by private temporary-file replacement and synced on Unix. Windows ACL and real power-cut durability have not been certified. The Kotlin clients do not open this private format by default.
+
+To repeat the 3-process pause/seek/restart and missing-media scenario on Linux, build the native window, install mpv, Xvfb and xdotool, and run `xvfb-run -a python3 scripts/smoke_session_restart.py target/release/kakalist-ui`. No account, network, personal library or physical speaker is needed.

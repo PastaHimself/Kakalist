@@ -1,10 +1,6 @@
 //! Explicit opt-in Linux output. A fresh mpv process per occurrence makes old EOF/seek acks
 //! unambiguously stale. Playback control is local JSON IPC in an owner-only temporary directory.
-use kakalist_player::{
-    playback::{LocalMedia, PathScope},
-    playlist::Playlist,
-    transport::{Phase, Transport},
-};
+use kakalist_player::{library::app_session::ApplicationSessionV1, transport::Phase};
 use rustix::process::{kill_process_group, Pid, Signal};
 use serde_json::{json, Value};
 use std::{
@@ -44,15 +40,7 @@ fn report(to: &Mutex<Option<String>>, msg: String) {
     }
 }
 impl NativeSession {
-    pub fn start(source: &Path, list: &Playlist, index: usize) -> R<Self> {
-        let base = LocalMedia::new(source, PathScope::PlaylistDirectory)
-            .map_err(|_| "playlist folder unavailable")?;
-        let refs: Vec<_> = list
-            .tracks()
-            .iter()
-            .map(|s| s.reference().to_owned())
-            .collect();
-        let t = Transport::new(refs.len(), index).ok_or("track does not exist")?;
+    pub fn start(t: ApplicationSessionV1) -> R<Self> {
         let (tx, rx) = mpsc::sync_channel(32);
         let cancel = Arc::new(AtomicBool::new(false));
         let c = cancel.clone();
@@ -60,7 +48,7 @@ impl NativeSession {
         let s = status.clone();
         let worker = thread::Builder::new()
             .name("kakalist-audio-control".into())
-            .spawn(move || operator(base, refs, t, rx, &c, &s))
+            .spawn(move || operator(t, rx, &c, &s))
             .map_err(|_| "could not start transport worker")?;
         Ok(Self {
             cancel,
@@ -301,7 +289,7 @@ enum Advance {
 }
 fn drive(
     e: &mut Engine,
-    t: &mut Transport,
+    t: &mut ApplicationSessionV1,
     rx: &Receiver<Input>,
     c: &AtomicBool,
     status: &Mutex<Option<String>>,
@@ -359,6 +347,16 @@ fn drive(
                         .as_u64()
                         .filter(|x| *x > 0)
                         .ok_or("no decoded audio stream")?;
+                    if let Some(point) = t.resume_point() {
+                        t.set_paused(g, point.paused);
+                        if point.position_ms > 0 {
+                            let target = t
+                                .seek(point.position_ms as i64)
+                                .ok_or("resume seek refused")?;
+                            e.request(json!(["seek", target as f64 / 1000.0, "absolute+exact"]))?;
+                            seek_started = Some(Instant::now());
+                        }
+                    }
                     e.request(json!(["set_property", "pause", t.paused()]))?;
                 }
                 _ => (),
@@ -372,7 +370,8 @@ fn drive(
         }
         if t.phase() != Phase::Loading {
             if let Ok(p) = e.ms("time-pos") {
-                t.observed(g, p);
+                t.observed(g, p)
+                    .map_err(|_| "cannot checkpoint local session")?;
                 observed_at = Instant::now();
             } else if observed_at.elapsed() > Duration::from_secs(4) {
                 return Err("output stopped reporting media position".into());
@@ -405,31 +404,43 @@ fn drive(
     }
 }
 fn operator(
-    base: LocalMedia,
-    refs: Vec<String>,
-    mut t: Transport,
+    mut t: ApplicationSessionV1,
     rx: Receiver<Input>,
     c: &AtomicBool,
     status: &Mutex<Option<String>>,
 ) {
+    let total = t.count();
     let mut failures = 0usize;
     let mut last_error = String::new();
     loop {
         if c.load(Ordering::Acquire) {
+            let _ = t.flush();
             return;
         }
-        let n = t.index();
         let g = t.generation();
-        let result = base
-            .resolve(&refs[n])
+        let resuming = t.resume_point().is_some();
+        let result = t
+            .media()
             .and_then(|path| Engine::start(&path, c))
-            .and_then(|mut out| drive(&mut out, &mut t, &rx, c, status, refs.len()));
+            .and_then(|mut out| drive(&mut out, &mut t, &rx, c, status, total));
         match result {
-            Ok(Advance::Cancelled) => return,
+            Ok(Advance::Cancelled) => {
+                if t.flush().is_err() {
+                    report(status, "Could not save confirmed playback position".into());
+                }
+                return;
+            }
             Ok(Advance::Jump(step)) => {
                 if !t.jump(step) {
                     break;
                 }
+            }
+            Ok(Advance::Eof) if t.resume_point().is_some() => {
+                report(
+                    status,
+                    "Saved playback was not confirmed; queue unchanged".into(),
+                );
+                return;
             }
             Ok(Advance::Eof) => {
                 if !t.eof(g) {
@@ -438,6 +449,9 @@ fn operator(
             }
             Err(err) => {
                 if c.load(Ordering::Acquire) {
+                    if t.flush().is_err() {
+                        report(status, "Could not save confirmed playback position".into());
+                    }
                     return;
                 }
                 if matches!(
@@ -449,6 +463,10 @@ fn operator(
                     report(status, format!("Playback unavailable: {err}"));
                     return;
                 }
+                if resuming || err == "cannot checkpoint local session" {
+                    report(status, format!("Session stopped: {err}"));
+                    return;
+                }
                 failures += 1;
                 last_error = err;
                 if !t.eof(g) {
@@ -456,6 +474,10 @@ fn operator(
                 }
             }
         }
+    }
+    if failures == 0 && t.mark_finished().is_err() {
+        report(status, "Could not checkpoint completed session".into());
+        return;
     }
     report(
         status,

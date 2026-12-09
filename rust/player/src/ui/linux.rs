@@ -76,15 +76,12 @@ impl View {
             if self.song < e.tracks {
                 if self.native_mode {
                     self.native.take();
-                    if let Some(list) = &self.list {
-                        match native_transport::NativeSession::start(&e.source, list, self.song) {
-                            Ok(n) => {
-                                self.native = Some(n);
-                                self.status = "Opening local audio".into();
-                            }
-                            Err(e) => self.status = e,
-                        }
-                    }
+                    let session =
+                        kakalist_player::library::app_session::ApplicationSessionV1::start(
+                            &self.lib, &e.id, self.song,
+                        )
+                        .map_err(|e| e.to_string());
+                    self.start_native(session);
                     return;
                 }
                 match self.session.play(&e.id, self.song + 1) {
@@ -95,6 +92,30 @@ impl View {
                 self.status = "Playlist is empty".into();
             }
         }
+    }
+    fn start_native(
+        &mut self,
+        session: std::result::Result<
+            kakalist_player::library::app_session::ApplicationSessionV1,
+            String,
+        >,
+    ) {
+        match session.and_then(native_transport::NativeSession::start) {
+            Ok(n) => {
+                self.native = Some(n);
+                self.status = "Opening local audio".into();
+            }
+            Err(e) => self.status = format!("Session unavailable: {e}"),
+        }
+    }
+    fn resume(&mut self) {
+        if !self.native_mode {
+            return;
+        }
+        self.native.take();
+        let x = kakalist_player::library::app_session::ApplicationSessionV1::restore(&self.lib)
+            .map_err(|e| e.to_string());
+        self.start_native(x);
     }
     fn stop(&mut self) {
         self.native.take();
@@ -114,7 +135,7 @@ impl View {
             25.0,
             TEXT,
             if self.native_mode {
-                "Local music   Space: pause   J/L: seek   P/N: track"
+                "Local music   R: resume saved   Space: pause   J/L: seek   P/N: track"
             } else {
                 "Kakalist   /   Local music"
             },
@@ -225,7 +246,7 @@ fn worker(id: &str, n: usize) -> Result<()> {
 pub fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--help") {
-        println!("kakalist-ui [--import PLAYLIST]\nI: import path; Ctrl+V: paste; left/right: playlist; up/down: track; Enter: play; Esc: stop.\nKAKALIST_NATIVE_TRANSPORT=1: Space pause/resume, J/L ±2 s, P/N previous/next. Requires mpv.");
+        println!("kakalist-ui [--import PLAYLIST]\nI: import path; Ctrl+V: paste; left/right: playlist; up/down: track; Enter: play; Esc: stop.\nNative (default, requires mpv): R resume saved, Space pause/resume, J/L ±2 s, P/N previous/next. Set KAKALIST_NATIVE_TRANSPORT=0 for legacy ffplay.");
         return Ok(());
     }
     if let [flag, id, n] = args.as_slice() {
@@ -315,7 +336,7 @@ pub fn run() -> Result<()> {
         input: None,
         status: "I: import   ·   ← → playlist   ·   ↑ ↓ track   ·   Enter: play".into(),
         session: Session::new(),
-        native_mode: std::env::var("KAKALIST_NATIVE_TRANSPORT").as_deref() == Ok("1"),
+        native_mode: std::env::var("KAKALIST_NATIVE_TRANSPORT").as_deref() != Ok("0"),
         native: None,
     };
     v.refresh(None)?;
@@ -432,6 +453,7 @@ pub fn run() -> Result<()> {
                         }
                     } else {
                         match sym {
+                            0x72 | 0x52 => v.resume(),
                             0x69 | 0x49 => v.input = Some(String::new()),
                             0x20 | 0x6a | 0x6c | 0x6e | 0x70 if v.native_mode => {
                                 use native_transport::Input::*;

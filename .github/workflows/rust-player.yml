@@ -159,6 +159,7 @@ jobs:
           cargo +1.85.1 build --locked --features x11-ui --bin kakalist-ui
           xvfb-run -a python3 scripts/smoke_x11.py ./target/debug/kakalist-ui
           xvfb-run -a python3 scripts/smoke_transport.py ./target/debug/kakalist-ui
+          xvfb-run -a python3 scripts/smoke_session_restart.py ./target/debug/kakalist-ui
 
       - name: Use JDK 25 for the desktop bridge
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

@@ -18,7 +18,7 @@ path = "src/main.rs"
 default = []
 room-library = ["dep:rusqlite", "dep:serde_json", "dep:zip", "dep:serde"]
 native-http = ["dep:ureq", "dep:serde_json"]
-x11-ui = ["dep:x11rb", "dep:swash", "dep:rustix", "dep:serde_json"]
+x11-ui = ["dep:x11rb", "dep:swash", "dep:serde_json"]
 
 [dependencies]
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
@@ -31,7 +31,9 @@ sha2 = "0.10.9"
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13.2", optional = true }
 swash = { version = "=0.2.10", default-features = false, features = ["std", "scale", "render"], optional = true }
-rustix = { version = "1.1", features = ["process"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["process","fs"] }
 
 [[bin]]
 name = "kakalist-ui"
