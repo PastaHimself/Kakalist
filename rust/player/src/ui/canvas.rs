@@ -1,7 +1,11 @@
 use super::Result;
-use fontdue::{Font, FontSettings};
 use std::path::Path;
 use std::process::Command;
+use swash::{
+    scale::{Render, ScaleContext, Source},
+    zeno::Format,
+    CacheKey, FontRef,
+};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::xproto::{ConnectionExt, ImageFormat};
 use x11rb::rust_connection::RustConnection;
@@ -17,7 +21,10 @@ pub struct Canvas {
     pub w: usize,
     pub h: usize,
     pixels: Vec<u8>,
-    font: Font,
+    bytes: Vec<u8>,
+    offset: u32,
+    key: CacheKey,
+    scale: ScaleContext,
     big_endian: bool,
 }
 impl Canvas {
@@ -30,13 +37,17 @@ impl Canvas {
             .and_then(|o| String::from_utf8(o.stdout).ok())
             .filter(|s| Path::new(s).is_file())
             .ok_or("no system sans font: install fontconfig and a TrueType font")?;
-        let font = Font::from_bytes(std::fs::read(font_path)?, FontSettings::default())
-            .map_err(|_| "unable to load the system font")?;
+        let bytes = std::fs::read(font_path)?;
+        let face = FontRef::from_index(&bytes, 0).ok_or("unable to load the system font")?;
+        let (offset, key) = (face.offset, face.key);
         Ok(Self {
             w: 0,
             h: 0,
             pixels: Vec::new(),
-            font,
+            bytes,
+            offset,
+            key,
+            scale: ScaleContext::new(),
             big_endian,
         })
     }
@@ -71,20 +82,40 @@ impl Canvas {
         let mut pen = x as f32;
         let fg = self.pixel(color);
         let baseline = y + size.ceil() as i32;
+        let face = FontRef {
+            data: &self.bytes,
+            offset: self.offset,
+            key: self.key,
+        };
+        let charmap = face.charmap();
+        let metrics = face.glyph_metrics(&[]).scale(size);
+        let mut scaler = self.scale.builder(face).size(size).hint(true).build();
+        let mut raster = Render::new(&[Source::Outline]);
+        raster.format(Format::Alpha);
         for ch in text.chars().take(600) {
             let ch = if ch.is_control() { ' ' } else { ch };
-            let (m, bits) = self.font.rasterize(ch, size);
-            if pen + m.advance_width > right as f32 {
+            let glyph = charmap.map(ch);
+            let advance = metrics.advance_width(glyph);
+            if pen + advance > right as f32 {
                 break;
             }
-            let left = pen.round() as i32 + m.xmin;
-            let top = baseline - m.ymin - m.height as i32;
-            for (b, a) in bits.iter().copied().enumerate() {
+            let start = pen.round() as i32;
+            pen += advance;
+            let Some(mask) = raster.render(&mut scaler, glyph) else {
+                continue;
+            };
+            let left = start + mask.placement.left;
+            let top = baseline - mask.placement.top;
+            let width = mask.placement.width as usize;
+            if width == 0 {
+                continue;
+            }
+            for (b, a) in mask.data.iter().copied().enumerate() {
                 if a == 0 {
                     continue;
                 }
-                let px = left + (b % m.width) as i32;
-                let py = top + (b / m.width) as i32;
+                let px = left + (b % width) as i32;
+                let py = top + (b / width) as i32;
                 if px < 0 || py < 0 || px >= self.w as i32 || py >= self.h as i32 {
                     continue;
                 }
@@ -95,7 +126,6 @@ impl Canvas {
                         / 255) as u8;
                 }
             }
-            pen += m.advance_width;
         }
     }
     pub fn flush(&self, conn: &RustConnection, win: u32, gc: u32, depth: u8) -> Result<()> {
@@ -120,5 +150,30 @@ impl Canvas {
         }
         conn.flush()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn system_font_draws_readable_distinct_masks_and_honors_right_edge() {
+        let mut c = Canvas::new(false).unwrap();
+        c.size(160, 42);
+        c.label(6, 3, 130, 22.0, TEXT, "Play");
+        assert!(
+            c.pixels
+                .chunks_exact(4)
+                .filter(|p| p.iter().any(|&v| v != 0))
+                .count()
+                > 50
+        );
+        let first = c.pixels.clone();
+        c.pixels.fill(0);
+        c.label(6, 3, 130, 22.0, TEXT, "Stop");
+        assert_ne!(c.pixels, first);
+        c.pixels.fill(0);
+        c.label(6, 3, 6, 22.0, TEXT, "Play");
+        assert!(c.pixels.iter().all(|&v| v == 0));
     }
 }

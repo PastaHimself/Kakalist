@@ -131,3 +131,5 @@ KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist" KAKALIST_TEST_
 ```
 
 **Dependency review (2026-12-09).** New HTTP/JSON direct crates are pinned (Ureq with rustls/web PKI roots, serde_json); all resolved versions are locked. A public OSV exact-version query over the 93 locked registry packages found one existing, GUI-only unmaintained parser advisory, [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html), via fontdue → ttf-parser. It affects the optional local-system-font GUI path, not the HTTP stack. This is not a clean whole-app security finding or a guarantee of no vulnerabilities. No advisory was suppressed.
+
+**GUI follow-up:** Replaced fontdue and ttf-parser with pinned swash 0.2.10 (skrifa/read-fonts), using only installed system fonts. The old transitive parser is absent from the complete lockfile. An exact-version OSV recheck of all 95 resulting registry packages on 2026-12-09 returned zero matches; this is a point-in-time result, not an assurance of no vulnerabilities. A rendered-mask regression and actual isolated X11 import/play/stop/close smoke guard the change.
