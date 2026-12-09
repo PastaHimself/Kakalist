@@ -298,3 +298,43 @@ audio focus and decoding. This test is skipped outside an explicitly marked
 disposable emulator; the hosted gate rejects skips. Do not interpret test
 source or APK compilation as a passing device run or a background/physical
 lock-screen playback test.
+
+### Import saved music directly from a current app backup (optional, Unix)
+
+Build with Rust 1.89+ and `--features room-library`. Keep your backup private.
+Choose a new catalog name; the source archive and existing catalogs are never
+replaced. Point the existing desktop Library's optional browser at the same
+private Rust profile after import:
+
+```sh
+KAKALIST_LIBRARY_DIR=/absolute/private/profile \
+  /absolute/path/to/kakalist library room import-backup my-music /absolute/path/to/export.zip
+```
+
+Supported here: official format 2, Room v69 identity, exactly the three
+top-level entries written by current Android, desktop and iOS exporters.
+The Kotlin serializer omits a default `formatVersion`; the reader accepts this
+as 2. The desktop gate uses the **unchanged real app backup writer**, with a
+synthetic v69 database and in-memory test settings. Other platforms' manifest
+variants have synthetic fixtures, not end-to-end OS export certification.
+Stored/Deflated compression and duplicate playlist occurrences are supported.
+Limits are intentionally stricter than the original restore tool: standalone
+non-WAL SQLite at most 128 MiB, settings metadata at most 10 MiB, manifest
+64 KiB, archive at most 139 MiB. Noncanonical ZIPs, names/links, duplicate
+headers, inconsistent sizes, unsupported platforms/schemas or corrupt input
+fail without publishing a partial catalog. A failure never falls back to a
+broader restore or raises the limits.
+
+This is **not a restore of accounts, settings or listening history**. No paths
+from the ZIP are extracted. The excluded settings member is never inflated.
+The database is decoded once into transient process memory for a defensive
+read-only SQLite projection; only sanitized saved-library rows reach disk in
+the private atomic catalog. This is not a protected-memory/anti-swap guarantee.
+The full source DB remains private inside the caller's original backup.
+
+Archive parsing uses pinned zip 9.9.0 with only Deflate support, and the
+existing bundled SQLite version's size-bounded read-only deserialization.
+On 2026-12-09 an exact-version OSV check of all 144 locked registry packages
+returned no advisory matches. That is point-in-time dependency evidence, not
+a guarantee. The original unfiltered JVM and shared suites remain separate
+required gates; passing the synthetic migration checks cannot override them.

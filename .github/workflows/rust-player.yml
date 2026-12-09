@@ -22,6 +22,8 @@ on:
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManager.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManagerTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
@@ -53,6 +55,8 @@ on:
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManager.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManagerTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
@@ -142,7 +146,7 @@ jobs:
 
   desktop-import-parity:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -150,7 +154,7 @@ jobs:
           submodules: recursive
       - name: Resolve the exact official Gradle toolchain plugin from verified artifacts
         run: |
-          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay"
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity
           echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
       - name: Verify pinned FFmpeg/JNI Maven inputs before starting the native compilation
         run: python3 rust/player/scripts/prefetch_desktop_jars.py "$RUNNER_TEMP/ffmpeg-build/downloads"
@@ -244,10 +248,19 @@ jobs:
           export KAKALIST_TEST_CATALOG_BIN="$PWD/rust/player/target/release/kakalist"
           python3 rust/player/scripts/smoke_room.py --prepare "$RUNNER_TEMP/synthetic-room.db"
           KAKALIST_LIBRARY_DIR="$KAKALIST_TEST_CATALOG_DIR" "$KAKALIST_TEST_CATALOG_BIN" library room import demo "$RUNNER_TEMP/synthetic-room.db"
-          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*DesktopRustCatalogBrowserTest'
+          export KAKALIST_TEST_SYNTHETIC_ROOM="$RUNNER_TEMP/synthetic-room.db"
+          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*DesktopRustCatalogBrowserTest' --tests '*DesktopBackupRestoreManagerTest.actualAppBackupImportsIntoReadOnlyRustCatalogWithoutSettings'
           python3 - <<'PYXML'
           import pathlib,xml.etree.ElementTree as E
           p,=pathlib.Path("desktopApp/build/test-results/jvmTest").glob("TEST-*DesktopRustCatalogBrowserTest.xml")
           s=E.parse(p).getroot()
           assert [s.get(k) for k in ("tests","failures","errors","skipped")]==["2","0","0","0"],s.attrib
+          p,=pathlib.Path("desktopApp/build/test-results/jvmTest").glob("TEST-*DesktopBackupRestoreManagerTest.xml")
+          s=E.parse(p).getroot()
+          assert [s.get(k) for k in ("tests","failures","errors","skipped")]==["1","0","0","0"],s.attrib
           PYXML
+      - name: Run the original desktop suites without a test-name filter
+        run: |
+          # Mandatory aggregate, in addition to the unskippable targeted parity gates above.
+          # No account credentials, optional live-login flags or user data; no external scans.
+          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan --continue --max-workers=2 :shared:desktopTest :desktopApp:jvmTest

@@ -104,3 +104,45 @@ with tempfile.TemporaryDirectory(prefix="kakalist-room-fixture-") as tmp:
     require(len(old.stdout.splitlines())==1 and "music" in old.stdout and "room-" not in old.stdout,"M3U listing regression")
     require(cli("list")=="day1\nrace\n","catalog listing regression")
     print("Room v69 catalog: 25-table synthetic schema, positive CLI/restart/order/privacy + 10 rejection/rollback cases, concurrent no-overwrite publication and legacy M3U coexistence passed.")
+    # Official app path: read the generic ZIP, but persist only the saved-catalog projection.
+    import warnings, zipfile, struct
+    archive=base/"app.zip"
+    raw=src.read_bytes()
+    # Settings are deliberately invalid JSON. Their content must not be required or persisted.
+    settings=b"PRIVATE_SETTING_SECRET-not-processed"
+    def write_backup(manifest=None, db=raw, duplicates=(),omit=(), compression=zipfile.ZIP_DEFLATED):
+        entries=[("backup.json",manifest if manifest is not None else b'{"platform":"DESKTOP","databaseVersion":69}'),("song.db",db),("settings.json",settings)]
+        with warnings.catch_warnings(),zipfile.ZipFile(archive,"w",compression=compression) as z:
+            warnings.simplefilter("ignore",UserWarning)
+            for name,data in entries+list(duplicates):
+                if name not in omit:z.writestr(name,data)
+    for platform in ("DESKTOP","ANDROID","IOS"):
+        manifest={"platform":platform,"databaseVersion":69}
+        if platform=="ANDROID":manifest["formatVersion"]=2
+        write_backup(json.dumps(manifest).encode(),compression=zipfile.ZIP_STORED if platform=="IOS" else zipfile.ZIP_DEFLATED)
+        original=sha(archive);cli("import-backup",platform,archive)
+        require(sha(archive)==original and rows("tracks",platform,"p")==rows("tracks","day1","p"),"app export parity")
+        require(b"PRIVATE_" not in (profile/("room-"+platform+".sqlite")).read_bytes(),"excluded field persisted")
+    def rejected():
+        before=sorted(p.name for p in profile.iterdir());h=sha(target)
+        cli("import-backup","invalid",archive,ok=False)
+        require(before==sorted(p.name for p in profile.iterdir()) and h==sha(target),"failed import leaked output")
+    for invalid in [b'{"platform":"DESKTOP","databaseVersion":68}', b'{"formatVersion":3,"platform":"IOS","databaseVersion":69}',b'{"platform":"WEB","databaseVersion":69}',b'{"platform":"IOS","platform":"DESKTOP","databaseVersion":69}',b'not json', b'{}']:
+        write_backup(invalid);rejected()
+    for bad in [{"duplicates":[("../song.db",b"x")]},{"duplicates":[("song.db",raw)]},{"omit":["settings.json"]},{"db":b"not a sqlite snapshot"},{"db":raw[:18]+b'\x02\x02'+raw[20:]},{"compression":zipfile.ZIP_BZIP2},{"manifest":b"x"*(65536+1)}]:
+        write_backup(**bad);rejected()
+    # Unknown exact member names and local/central ambiguity (individually, exactly three members).
+    write_backup(); good=archive.read_bytes()
+    for changed in [good.replace(b"settings.json",b"settings.JSON"),good.replace(b"settings.json",b"settings.JSON",1),good+b"x",good[:-10]]:
+        archive.write_bytes(changed);rejected()
+    # Synthetic CRC mismatch confined to the DB entry.
+    write_backup(compression=zipfile.ZIP_STORED);good=archive.read_bytes();n=good.index(raw);b=bytearray(good);b[n+1024]^=1;archive.write_bytes(b);rejected()
+    # A huge claim is rejected from metadata before decompression; bytes on disk stay tiny.
+    write_backup();data=bytearray(archive.read_bytes());pos=data.find(b"PK\x01\x02")
+    while pos!=-1:
+        ns,es,cs=struct.unpack_from("<HHH",data,pos+28)
+        if data[pos+46:pos+46+ns]==b"song.db":struct.pack_into("<I",data,pos+24,150*1024**2);break
+        pos=data.find(b"PK\x01\x02",pos+46+ns+es+cs)
+    archive.write_bytes(data);rejected()
+    write_backup();cli("import-backup","day1",archive,ok=False);require(sha(target)==after,"existing catalog overwritten")
+    print("App backup: three platform tags, both canonical ZIP methods, strict bounds & exclusions, corruption/rejection cleanup and no-overwrite passed.")

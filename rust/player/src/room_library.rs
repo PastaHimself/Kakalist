@@ -91,12 +91,15 @@ fn read_only(p: &Path) -> R<Connection> {
     if rusqlite::version_number() < 3_054_001 {
         return Err("SQLite 3.54.1 or newer required before opening databases".into());
     }
-    let mut db = Connection::open_with_flags(
+    let db = Connection::open_with_flags(
         uri,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_URI
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
+    harden(db)
+}
+fn harden(mut db: Connection) -> R<Connection> {
     db.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
     db.execute_batch("PRAGMA trusted_schema=OFF;PRAGMA query_only=ON;PRAGMA temp_store=MEMORY;")?;
     db.set_limit(Limit::SQLITE_LIMIT_LENGTH, 256 * 1024)?;
@@ -151,6 +154,30 @@ fn create_work(root: &Path) -> R<Partial> {
     Err("cannot allocate a new private catalog staging file".into())
 }
 pub fn import(lib: &Library, name: &str, path: &Path) -> R<usize> {
+    let start = offline(path)?;
+    let source = read_only(path)?;
+    import_connection(lib, name, source, || unchanged(path, &start))
+}
+fn unchanged(path: &Path, start: &fs::Metadata) -> R<()> {
+    let end = offline(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (start.dev(), start.ino()) != (end.dev(), end.ino()) {
+            return Err("source replaced during import".into());
+        }
+    }
+    if end.len() != start.len() || end.modified()? != start.modified()? {
+        return Err("source changed; please use an offline exported snapshot".into());
+    }
+    Ok(())
+}
+fn import_connection(
+    lib: &Library,
+    name: &str,
+    source: Connection,
+    verify: impl FnOnce() -> R<()>,
+) -> R<usize> {
     if !cfg!(unix) {
         return Err("catalog import currently requires an owner-only Unix profile directory; Windows ACL parity is not verified".into());
     }
@@ -160,8 +187,6 @@ pub fn import(lib: &Library, name: &str, path: &Path) -> R<usize> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
         Err(e) => return Err(e.into()),
     }
-    let start = offline(path)?;
-    let source = read_only(path)?;
     source.execute_batch("BEGIN")?;
     if integer(&source, "PRAGMA user_version")? != ROOM_VERSION {
         return Err(
@@ -239,17 +264,7 @@ pub fn import(lib: &Library, name: &str, path: &Path) -> R<usize> {
             put.execute(params_from_iter(vs))?;
         }
     }
-    let end = offline(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (start.dev(), start.ino()) != (end.dev(), end.ino()) {
-            return Err("source replaced during import".into());
-        }
-    }
-    if end.len() != start.len() || end.modified()? != start.modified()? {
-        return Err("source changed; please use an offline exported snapshot".into());
-    }
+    verify()?;
     tx.execute_batch("CREATE INDEX playlist_order ON playlist_song_map(playlistId,position,occurrence);CREATE INDEX album_tracks ON song_album_map(albumId,position,songId);")?;
     tx.commit()?;
     db.close().map_err(|(_, e)| e)?;
@@ -296,6 +311,7 @@ pub fn command(lib: &Library, args: &[OsString]) -> Result<(), String> {
         let key = args.get(2).and_then(|s| s.to_str());
         match(cmd,args.len()){
    ("import",3)=>println!("{} records imported into {}",import(lib,name,Path::new(&args[2]))?,name),
+   ("import-backup",3)=>println!("{} saved records imported into {}",archive::import_backup(lib,name,Path::new(&args[2]))?,name),
    ("version",1)=>println!("Room source v{ROOM_VERSION}, Rust catalog v{OUR_FORMAT}, SQLite {}",rusqlite::version()),
    ("list",1)=>{let mut names=Vec::new();for f in fs::read_dir(lib.directory())?{let f=f?;if !f.file_type()?.is_file(){continue;}let f=f.file_name();if let Some(n)=f.to_str().and_then(|s|s.strip_prefix("room-")).and_then(|s|s.strip_suffix(".sqlite")){if catalog_path(lib.directory(),n).is_ok(){names.push(n.to_string());}}} names.sort();for n in names{println!("{n}");}},
    ("playlists",2)=>browse(lib,name,"SELECT id,name FROM playlist ORDER BY name,id",None)?,
@@ -307,7 +323,7 @@ pub fn command(lib: &Library, args: &[OsString]) -> Result<(), String> {
    ("album-tracks",3)=>browse(lib,name,"SELECT m.position,s.id,s.title FROM song_album_map m JOIN song s ON s.id=m.songId WHERE m.albumId=? ORDER BY m.position,s.id",key)?,
    ("song-artists",3)=>browse(lib,name,"SELECT m.position,a.id,a.name FROM song_artist_map m JOIN artist a ON a.id=m.artistId WHERE m.songId=? ORDER BY m.position,a.id",key)?,
    ("album-artists",3)=>browse(lib,name,"SELECT m.position,a.id,a.name FROM album_artist_map m JOIN artist a ON a.id=m.artistId WHERE m.albumId=? ORDER BY m.position,a.id",key)?,
-   _=>return Err("use: library room import NAME EXPORTED_DB | list | songs/artists/albums/playlists NAME | tracks/album-tracks/song-artists/album-artists NAME ID".into())
+   _=>return Err("use: library room import NAME EXPORTED_DB | import-backup NAME EXPORTED_BACKUP | list | songs/artists/albums/playlists NAME | tracks/album-tracks/song-artists/album-artists NAME ID".into())
   }
         Ok(())
     }
@@ -316,3 +332,6 @@ pub fn command(lib: &Library, args: &[OsString]) -> Result<(), String> {
 
 #[path = "room_browser.rs"]
 pub mod browser;
+
+#[path = "backup_archive.rs"]
+mod archive;

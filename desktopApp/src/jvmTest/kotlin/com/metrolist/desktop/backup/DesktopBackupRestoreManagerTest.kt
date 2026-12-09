@@ -69,6 +69,51 @@ class DesktopBackupRestoreManagerTest {
     }
 
     @Test
+    fun actualAppBackupImportsIntoReadOnlyRustCatalogWithoutSettings() {
+        val bin = System.getenv("KAKALIST_TEST_CATALOG_BIN")
+        val synthetic = System.getenv("KAKALIST_TEST_SYNTHETIC_ROOM")
+        org.junit.Assume.assumeTrue(
+            "requires an isolated schema fixture and native binary",
+            bin != null && synthetic != null,
+        )
+        val native = requireNotNull(bin)
+        database.parentFile.mkdirs()
+        File(requireNotNull(synthetic)).copyTo(database)
+        val archive = File(root, "actual-settings-and-db.zip")
+        DesktopBackupRestoreManager.backup(archive).getOrThrow()
+        val profile = File(root, "rust-profile")
+        fun command(vararg args: String): String {
+            val p =
+                ProcessBuilder(listOf(native, "library", "room") + args)
+                    .apply {
+                        environment().clear()
+                        environment()["KAKALIST_LIBRARY_DIR"] = profile.absolutePath
+                        redirectErrorStream(true)
+                    }
+                    .start()
+            try {
+                assertTrue(p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS))
+                val out = p.inputStream.bufferedReader().use { it.readText() }
+                assertEquals(0, p.exitValue(), out)
+                return out
+            } finally {
+                p.destroyForcibly()
+            }
+        }
+        command("import-backup", "app", archive.absolutePath)
+        val rows = command("tracks", "app", "p")
+        assertTrue(rows.contains("[11,0,\"s1\",\"曲 🎵\"]"))
+        assertTrue(rows.contains("[55,2,\"s1\",\"曲 🎵\"]"))
+        assertEquals(listOf("room-app.sqlite"), profile.list()?.sorted())
+        assertFalse(
+            File(profile, "room-app.sqlite")
+                .readBytes()
+                .toString(Charsets.ISO_8859_1)
+                .contains("PRIVATE_")
+        )
+    }
+
+    @Test
     fun incompleteSettingsSnapshotCanRecoverBeforeInstallationStarts() {
         restore.mkdirs()
         File(restore, "ready").writeText("1")
