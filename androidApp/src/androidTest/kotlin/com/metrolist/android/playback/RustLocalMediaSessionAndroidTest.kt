@@ -11,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.platform.app.InstrumentationRegistry
+import com.metrolist.android.App
 import com.metrolist.android.BuildConfig
 import com.metrolist.shared.model.SongItem
 import java.io.File
@@ -87,6 +88,7 @@ class RustLocalMediaSessionAndroidTest {
         var control: MediaController? = null
         var bound = false
         val latch = CountDownLatch(1)
+        var nullBinding = false
         val conn =
             object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -94,6 +96,7 @@ class RustLocalMediaSessionAndroidTest {
                     latch.countDown()
                 }
 
+                override fun onNullBinding(name: ComponentName) { nullBinding = true; latch.countDown() }
                 override fun onServiceDisconnected(name: ComponentName) {}
             }
         val launch =
@@ -101,6 +104,12 @@ class RustLocalMediaSessionAndroidTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val activity = inst.startActivitySync(launch)
         try {
+            // Production deliberately stops MusicService if the asynchronous original App is not
+            // initialized yet. Starting the Activity synchronously does not wait for database setup.
+            val app = context.applicationContext as App
+            check(!main { app.recovery.isRecovering }) { "Original application is in startup recovery" }
+            runBlocking { withTimeout(45_000) { app.startup.await() } }
+            assertTrue("Original App startup completed without playback infrastructure", main { app.infrastructureReady })
             tone(fixture)
             val component = ComponentName(context, MusicService::class.java)
             bound =
@@ -109,7 +118,9 @@ class RustLocalMediaSessionAndroidTest {
                     conn,
                     Context.BIND_AUTO_CREATE,
                 )
-            assertTrue(bound && latch.await(12, TimeUnit.SECONDS))
+            assertTrue("Android rejected the explicit MusicService bind", bound)
+            assertTrue("MusicService did not deliver its binder", latch.await(12, TimeUnit.SECONDS))
+            assertFalse("MusicService returned a null binder after real application startup", nullBinding)
             val svc = requireNotNull(service)
             runBlocking { withTimeout(15_000) { svc.awaitPlaybackRestore() } }
             val future = main {
