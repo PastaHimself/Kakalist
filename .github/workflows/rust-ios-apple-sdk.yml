@@ -1,0 +1,68 @@
+name: Rust iOS SDK cross-link
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rust-ios-apple-sdk.yml'
+      - 'rust/player/scripts/prefetch_foojay.py'
+      - 'rust/player/Cargo.*'
+      - 'rust/player/src/**'
+      - 'rust/player/capi/**'
+      - 'rust/player/scripts/build_apple_playlist.sh'
+      - 'shared/build.gradle.kts'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
+      - 'shared/src/iosMain/cinterop/rustPlaylist.def'
+      - 'shared/src/iosMain/kotlin/com/metrolist/shared/playlistimport/**'
+      - 'shared/src/rustPlaylistIos*/**'
+      - 'shared/src/iosMain/kotlin/com/metrolist/shared/ui/settings/IosPlaylistImportSettings.kt'
+permissions:
+  contents: read
+concurrency:
+  group: kakalist-apple-sdk-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  apple-sdk-cross-link:
+    runs-on: macos-26-intel
+    timeout-minutes: 70
+    env:
+      ORG_GRADLE_PROJECT_kakalistRustIosPlaylist: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build real device and simulator static archives
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          rustup toolchain install 1.85.1 --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+          RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_apple_playlist.sh "$RUNNER_TEMP/kakalist-apple"
+          echo "ORG_GRADLE_PROJECT_kakalistRustIosLibDir=$RUNNER_TEMP/kakalist-apple" >> "$GITHUB_ENV"
+      - name: Link a real C consumer against both Apple SDKs
+        run: |
+          set -euo pipefail
+          for row in "iphoneos arm64-apple-ios17.0 iosArm64" "iphonesimulator arm64-apple-ios17.0-simulator iosSimulatorArm64"; do
+            read -r sdk target arch <<< "$row"
+            xcrun --sdk "$sdk" clang -Wall -Wextra -Werror -target "$target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" -Irust/player/capi/include rust/player/capi/tests/consumer.c "$RUNNER_TEMP/kakalist-apple/$arch/libkakalist_playlist_c.a" -liconv -lresolv -framework Security -framework CoreFoundation -o "$RUNNER_TEMP/consumer-$arch"
+            xcrun lipo -verify_arch arm64 "$RUNNER_TEMP/consumer-$arch"
+            xcrun vtool -show-build "$RUNNER_TEMP/consumer-$arch"
+          done
+      - name: Prepare the verified official Gradle plugin for Gradle and Xcode subprocesses
+        run: |
+          set -euo pipefail
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay"
+          mkdir -p "$RUNNER_TEMP/kakalist-gradle/init.d"
+          cp "$RUNNER_TEMP/kakalist-foojay/plugin.init.gradle" "$RUNNER_TEMP/kakalist-gradle/init.d/"
+          echo "GRADLE_USER_HOME=$RUNNER_TEMP/kakalist-gradle" >> "$GITHUB_ENV"
+          echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
+      - name: Cross-build the original iOS simulator application without signing
+        run: |
+          set -euo pipefail
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/kakalist-cross-app" build
+          app=$(find "$RUNNER_TEMP/kakalist-cross-app/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"; exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+          xcrun lipo -verify_arch arm64 "$app/$exe"
+          # This is an SDK link/build, not ARM runtime evidence; the ARM simulator gate remains required.
