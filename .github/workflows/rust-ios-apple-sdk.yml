@@ -8,6 +8,7 @@ on:
       - 'rust/player/src/**'
       - 'rust/player/capi/**'
       - 'rust/player/scripts/build_apple_playlist.sh'
+      - 'rust/player/scripts/prepare_apple_jdk.sh'
       - 'shared/build.gradle.kts'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
       - 'shared/src/iosMain/cinterop/rustPlaylist.def'
@@ -30,10 +31,8 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-        with:
-          distribution: temurin
-          java-version: '25'
+      - name: Verify the security-patched Java 25 required by the original app
+        run: rust/player/scripts/prepare_apple_jdk.sh
       - name: Build real device and simulator static archives
         run: |
           set -euo pipefail
@@ -61,7 +60,8 @@ jobs:
       - name: Cross-build the original iOS simulator application without signing
         run: |
           set -euo pipefail
-          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/kakalist-cross-app" build
+          # The inherited Xcode script calls gradlew without --no-scan.
+          env -u CI xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/kakalist-cross-app" build
           app=$(find "$RUNNER_TEMP/kakalist-cross-app/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
           test -n "$app"; exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
           xcrun lipo "$app/$exe" -verify_arch arm64
