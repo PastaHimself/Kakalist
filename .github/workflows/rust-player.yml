@@ -23,6 +23,7 @@ on:
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustOfflineDeck.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckJourneyTest.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckPlayerSessionTest.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManager.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManagerTest.kt'
@@ -66,6 +67,7 @@ on:
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustOfflineDeck.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckJourneyTest.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckPlayerSessionTest.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManager.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManagerTest.kt'
@@ -306,6 +308,14 @@ jobs:
           s=parse(p).getroot()
           assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["2","0","0","0"],s.attrib
           PYDECK
+      - name: Verify actual PlayerState and non-silent PCM on a private virtual audio device
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins iproute2 xvfb xauth
+          export KAKALIST_TEST_DECK_BIN="$PWD/rust/player/target/release/kakalist"
+          export KAKALIST_TEST_CLASSPATH="$RUNNER_TEMP/kakalist-isolated-jvm-classpath.txt"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" -I rust/player/scripts/desktop_session_classpath.gradle --no-configuration-cache --no-scan :desktopApp:writeOfflineSessionClasspath
+          rust/player/scripts/smoke_desktop_session.sh
       - name: Run the original desktop suites without a test-name filter
         run: |
           # Mandatory aggregate, in addition to the unskippable targeted parity gates above.

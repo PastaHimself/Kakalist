@@ -50,7 +50,6 @@ The baseline below is the **advertised scope**, not a claim that every original 
 **Continuous desktop local journey:** a real Xvfb Library dialog imported generated M3U,
 reopened its Rust snapshot after the source playlist was removed, selected the third occurrence
 (including the same file twice), and produced byte-exact PCM through the original desktop file
-resolver and FFmpeg decoder. The test captured the dispatch callback rather than claiming that a
-physical sound device or all of PlayerState's background behavior was exercised. In production
+resolver and FFmpeg decoder. A separate isolated JVM then exercised the **normal** dispatch callback through original PlayerState: duplicate selection, pause, seek, resume and stop, with non-silent PCM captured from a private virtual ALSA/Pulse device. No external network or physical hardware was used. In production
 the callback enters the original PlayerState and refuses active remote playback. Missing media
 blocks dispatch; an escaping path, remote URI or disguised manifest never becomes a playable queue.

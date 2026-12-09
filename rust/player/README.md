@@ -406,3 +406,11 @@ to a provider; protected local selection is disabled while casting, listening
 together or remote control is active. Open the Rust library after restarting to
 re-register local files; automatic restoration of the local queue is not established.
 Metadata reporting otherwise remains governed by the original desktop settings.
+
+The native Linux session gate runs `OfflineDeckPlayerSessionTest` in a separate
+JVM behind a loopback-only kernel networking namespace and isolated HOME/XDG,
+Xvfb and a private PulseAudio null sink. It checks the actual unmodified
+Library callback, selected duplicate occurrence, pause/seek/resume/stop and
+non-silent samples from that sink's monitor. No personal sound device, account
+or credential is required. The fixture declines external playback reporting.
+See `scripts/smoke_desktop_session.sh` and the draft desktop workflow for reproduction.

@@ -1,0 +1,4 @@
+gradle.projectsEvaluated {
+ def p=gradle.rootProject.project(':desktopApp')
+ p.tasks.register('writeOfflineSessionClasspath') {dependsOn p.tasks.named('jvmTestClasses');doLast {new File(System.getenv('KAKALIST_TEST_CLASSPATH')).text=p.tasks.named('jvmTest').get().classpath.asPath}}
+}
