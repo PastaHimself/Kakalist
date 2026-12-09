@@ -15,7 +15,7 @@ concurrency:
   group: rust-android-playlist-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
-  android-emulator:
+  android-apks:
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           test -s "$ANDROID_HOME/licenses/android-sdk-license" || { echo "Android SDK terms must already be accepted on this runner"; exit 1; }
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$sdk" 'platforms;android-37.2' 'ndk;30.0.16248370' 'cmake;4.1.2' 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
+          "$sdk" 'platforms;android-37.2' 'ndk;30.0.16248370' 'cmake;4.1.2' 'platform-tools' </dev/null
           test -x "$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
       - name: Build JNI for both supported Android ABIs
@@ -51,25 +51,58 @@ jobs:
           for abi in ("arm64-v8a","x86_64"):
               assert "lib/"+abi+"/libkakalist_playlist_jni.so" in files,(abi,apks)
           PYAPK
+      - name: Preserve the exact tested APK pair for a fresh ephemeral runner
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rust-playlist-debug-apks
+          path: androidApp/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 1
+  android-emulator:
+    needs: android-apks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rust-playlist-debug-apks
+          path: apks
       - name: Verify ContentResolver and policy on a disposable x86_64 emulator
-        timeout-minutes: 17
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          test -e /dev/kvm || { echo "No hardware-accelerated emulator on this runner"; exit 1; }
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
+          test -e /dev/kvm
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          emulator -accel-check
+          df -h "$HOME"
           printf 'no\n' | avdmanager create avd -n kakalist-jni-test -k 'system-images;android-35;google_apis;x86_64'
-          emulator -avd kakalist-jni-test -port 5580 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim >"$RUNNER_TEMP/kakalist-emulator.log" 2>&1 &
+          adb start-server
+          export ANDROID_SERIAL=emulator-5554
+          emulator -avd kakalist-jni-test -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048 -partition-size 2048 >"$RUNNER_TEMP/kakalist-emulator.log" 2>&1 &
           pid=$!
-          trap 'adb -s emulator-5580 emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
-          export ANDROID_SERIAL=emulator-5580
-          timeout 5m adb wait-for-device
-          timeout 4m bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
-          ./gradlew --no-scan :androidApp:connectedDebugAndroidTest \
-            -PkakalistRustPlaylistJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni" \
-            -Pandroid.testInstrumentationRunnerArguments.class=com.metrolist.android.playlistimport.RustPlaylistAndroidTest
-          python3 - <<'PYTEST'
-          import pathlib,xml.etree.ElementTree as E
-          cases=[c for p in pathlib.Path("androidApp/build/outputs/androidTest-results").rglob("*.xml") for c in E.parse(p).iter("testcase") if c.get("classname","").endswith("RustPlaylistAndroidTest")]
-          assert len(cases)==1 and not any(cases[0].find(x) is not None for x in ("skipped","error","failure")),cases
-          PYTEST
+          cleanup() {
+            rc=$?
+            if ((rc)); then adb devices -l; tail -80 "$RUNNER_TEMP/kakalist-emulator.log"; fi
+            adb emu kill >/dev/null 2>&1 || true
+            kill "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for ((i=0;i<150;i++));do
+            kill -0 "$pid" || { echo 'Emulator exited before boot'; exit 1; }
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]];then break;fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          mapfile -t test_apks < <(find apks -iname '*androidtest*.apk')
+          mapfile -t app_apks < <(find apks -iname '*.apk' ! -iname '*androidtest*.apk')
+          test "${#test_apks[@]}" = 1; test "${#app_apks[@]}" = 1
+          adb install -t "${app_apks[0]}"
+          adb install -t "${test_apks[0]}"
+          component=$(adb shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrumentation:\([^ ]*\).* (target=com\.metrolist\.music\.debug)$/\1/p')
+          test -n "$component"
+          adb shell am instrument -w -r -e class com.metrolist.android.playlistimport.RustPlaylistAndroidTest "$component" | tee "$RUNNER_TEMP/test-result.txt"
+          grep -q 'OK (1 test)' "$RUNNER_TEMP/test-result.txt"
+          grep -q 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/test-result.txt"
+          ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -(2|3|4)' "$RUNNER_TEMP/test-result.txt"
