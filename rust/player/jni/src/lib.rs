@@ -226,3 +226,5 @@ pub extern "system" fn Java_com_metrolist_shared_cast_RustFcast_numericV1(
     };
     result.map(i64::from).unwrap_or(i64::MIN)
 }
+
+mod offline_session;

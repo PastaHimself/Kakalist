@@ -30,3 +30,4 @@
 
 # Versioned Rust occurrence planner, invoked through JNI only in opt-in builds.
 -keep class com.metrolist.shared.playback.RustQueueNative { native <methods>; }
+-keep class com.metrolist.shared.playlistimport.RustOfflineSessionNative { native <methods>; }

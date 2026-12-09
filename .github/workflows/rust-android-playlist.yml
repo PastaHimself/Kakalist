@@ -8,7 +8,9 @@ on:
       - 'androidApp/proguard-rules.pro'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/**'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/RustQueueNative.kt'
-      - 'androidApp/src/main/kotlin/com/metrolist/android/playback/ExoPlaybackPlayer.kt'
+      - 'androidApp/src/main/kotlin/com/metrolist/android/playback/**'
+      - 'androidApp/src/main/kotlin/com/metrolist/android/ui/screens/RustOfflineLibraryActions.kt'
+      - 'androidApp/src/main/kotlin/com/metrolist/android/ui/screens/LibraryScreen.kt'
       - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playback/**'
       - 'androidApp/src/main/kotlin/com/metrolist/android/playlistimport/**'
       - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playlistimport/**'
@@ -132,3 +134,12 @@ jobs:
           grep -q 'OK (3 tests)' "$RUNNER_TEMP/test-result.txt"
           grep -q 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/test-result.txt"
           ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -(2|3|4)' "$RUNNER_TEMP/test-result.txt"
+
+          # Separate instrumentations AND an explicit process stop. Do not clear the app's private profile.
+          for pass in save restore; do
+            adb shell am force-stop com.metrolist.music.debug
+            adb shell am instrument -w -r -e syntheticPlayback 1 -e sessionPass "$pass" -e class com.metrolist.android.playback.RustLocalMediaSessionAndroidTest "$component" | tee "$RUNNER_TEMP/session-$pass.txt"
+            grep -q 'OK (1 test)' "$RUNNER_TEMP/session-$pass.txt"
+            grep -q 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/session-$pass.txt"
+            ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -(2|3|4)' "$RUNNER_TEMP/session-$pass.txt"
+          done

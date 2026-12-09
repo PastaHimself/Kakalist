@@ -237,6 +237,10 @@ impl ApplicationSessionV1 {
     pub fn duration(&self) -> u64 {
         self.transport.duration()
     }
+    pub fn media_at(&self, n: usize) -> Result<PathBuf, String> {
+        self.base
+            .resolve(self.refs.get(n).ok_or("invalid occurrence")?)
+    }
     pub fn media(&self) -> Result<PathBuf, String> {
         self.base.resolve(&self.refs[self.index()])
     }

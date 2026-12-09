@@ -314,6 +314,10 @@ class MusicService :
     }
 
     private val binder = MusicBinder()
+    internal val rustOffline by lazy { RustOfflinePlayback(this) {
+        !castManager.state.value.isConnected && !AndroidDeviceConnect.manager.remote.isActive &&
+        !AndroidListenTogetherManager.playbackRequired.value && !AndroidListenTogetherManager.isGuestPlaybackLocked
+    } }
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val taskRemoved = MutableStateFlow(false)
     private var playbackServiceRequired: StateFlow<Boolean>? = null
@@ -3064,7 +3068,9 @@ class MusicService :
             }
         }
 
+    private fun isRustPrivateQueue():Boolean = ::player.isInitialized && player.queueState.value.entries.any{it.song.isLocal && it.song.id.startsWith(RustOfflineCopies.PREFIX)}
     internal fun savePlaybackState() {
+        if(isRustPrivateQueue())return
         if (!playbackPersistenceLifecycle.restoring) queueCoordinator.saveShuffleMode()
         val decision =
             decidePlaybackCheckpoint(
@@ -3081,6 +3087,7 @@ class MusicService :
     }
 
     private fun saveFinalPlaybackState(): Job? {
+        if(isRustPrivateQueue())return finalPlaybackPersistence
         if (!playbackPersistenceLifecycle.restoring) queueCoordinator.saveShuffleMode()
         if (!playbackPersistenceLifecycle.canSave(Settings.shared.persistentQueue)) return finalPlaybackPersistence
         if (!Settings.shared.persistentQueue) return clearFinalPersistedPlaybackState()
@@ -3304,7 +3311,7 @@ class MusicService :
 
     fun updatePendingRestorePosition(position: Long) = queueCoordinator.updatePendingRestorePosition(position)
 
-    private fun bootstrapRecommendations(seedSongId: String) = queueCoordinator.bootstrapRecommendations(seedSongId)
+    private fun bootstrapRecommendations(seedSongId: String) {if(!seedSongId.startsWith(RustOfflineCopies.PREFIX))queueCoordinator.bootstrapRecommendations(seedSongId)}
 
     fun selectQueueChip(chipId: String) = queueCoordinator.selectQueueChip(chipId)
 
@@ -3330,6 +3337,10 @@ class MusicService :
         readSpanProbe: Boolean = false,
     ): PlaybackFetchResult =
         withContext(Dispatchers.IO) {
+            if(song.id.startsWith(RustOfflineCopies.PREFIX)){
+                val file=if(song.isLocal && com.metrolist.android.BuildConfig.RUST_QUEUE_JNI)RustOfflineCopies.local(this@MusicService,song.id) else null
+                return@withContext PlaybackFetchResult(resource=file?.let{PlaybackResource(song.id,Uri.fromFile(it).toString(),emptyMap(),null,null)})
+            }
             val connected = PlaybackNetworkStateStore.current.connected
             // Video mode stays on across songs, but a plain song has no video of its own, so its saved file wins.
             val skipSavedAudio = wantVideo && connected && (song.isVideoSong || song.isPodcast)
@@ -3538,6 +3549,7 @@ class MusicService :
     }
 
     override fun onDestroy() {
+        if(com.metrolist.android.BuildConfig.RUST_QUEUE_JNI)rustOffline.close()
         isDestroying = true
         isRunning = false
         if (::audioManager.isInitialized) audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)

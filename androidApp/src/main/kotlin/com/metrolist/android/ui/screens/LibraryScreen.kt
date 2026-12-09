@@ -855,6 +855,7 @@ fun LibraryScreen(
                 onDismissRequest = { showNewPlaylistMenu = false },
             ) {
                 DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                    RustOfflineLibraryActions(playerConnection){showNewPlaylistMenu=false}
                     DropdownMenuItem(
                         modifier = Modifier.tvFocusHighlight(groupedMenuItemShapes(0, 2).shape).navigationPopupSource(),
                         text = { Text(stringResource(Res.string.create_playlist)) },

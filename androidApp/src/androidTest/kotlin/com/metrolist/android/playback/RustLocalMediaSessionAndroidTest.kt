@@ -133,6 +133,36 @@ class RustLocalMediaSessionAndroidTest {
             }
             val c = future.get(15, TimeUnit.SECONDS)
             control = c
+            val pass=InstrumentationRegistry.getArguments().getString("sessionPass")
+            if(pass=="save" || pass=="restore"){
+                val root=RustOfflineCopies.root(context);val resume=pass=="restore";check(!c.isPlaying)
+                val manifest=if(!resume){
+                    check(!root.exists())
+                    val origin=File(context.cacheDir,"images").apply{mkdirs()}.resolve("private-session-generated.wav")
+                    try { tone(origin)
+                        val uri=androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".fileprovider",origin)
+                        RustOfflineCopies.import(context,listOf(uri,uri,uri))
+                    }finally{origin.delete()}
+                }else null
+                val ready=CountDownLatch(1);var accepted=false
+                main {svc.player.setExternalReportingEnabled(false);svc.rustOffline.launch(manifest,2){ok->accepted=ok;ready.countDown()}}
+                assertTrue("native session callback",ready.await(24,TimeUnit.SECONDS));assertTrue("native session accepted",accepted)
+                until("third identical track retained"){svc.player.queueState.value.currentIndex==2 && c.duration in 5900L..6100L}
+                if(!resume){
+                    until("actual foreground audio advanced"){c.isPlaying && c.currentPosition>300}
+                    main {c.pause()};until("paused"){!c.isPlaying};main {c.seekTo(3000)}
+                    until("precise durable paused occurrence"){
+                        runCatching{val b=ByteBuffer.wrap(File(root,"player-session-v1").readBytes());b.getInt(108)==2 && b.getLong(112) in 2750L..3250L && b.get(128).toInt()==1}.getOrDefault(false)
+                    }
+                }else{
+                    until("explicit restored paused position"){!c.isPlaying && c.currentPosition in 2750L..3250L}
+                    val a=main{c.currentPosition};SystemClock.sleep(300);assertTrue(kotlin.math.abs(main{c.currentPosition}-a)<120)
+                    main{c.play()};until("restored service actually plays"){c.isPlaying && c.currentPosition>3650}
+                }
+                main{svc.rustOffline.close();c.stop()};until("Media3 stops"){!c.isPlaying}
+                println("RUST_OFFLINE_MEDIA3_${pass.uppercase()}_OK")
+                return
+            }
             val song =
                 SongItem(
                     "kakalist-generated-audio",
