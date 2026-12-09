@@ -261,6 +261,7 @@ Metrolist uses these projects and services.
 <div align="center">
 <h1>Contributors</h1>
 <p>To contribute code, start with the <a href="docs/README.md">developer docs</a>.</p>
+<p>The Kakalist fork also has an experimental <a href="rust/player/README.md">Rust offline player</a>. It does not replace the installed apps.</p>
 <a href="https://github.com/MetrolistGroup/Metrolist/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=MetrolistGroup/Metrolist" alt="Contributors" />
 </a>

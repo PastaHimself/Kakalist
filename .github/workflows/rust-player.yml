@@ -1,0 +1,42 @@
+name: Rust offline player
+on:
+  pull_request:
+    paths:
+      - 'rust/player/**'
+      - '.github/workflows/rust-player.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'rust/player/**'
+      - '.github/workflows/rust-player.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-player:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust/player
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install supported Rust toolchain
+        run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt,clippy
+      - name: Build and verify playlist compatibility
+        run: |
+          cargo +1.85.1 fmt --check
+          cargo +1.85.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.85.1 build --release --locked
+          cargo +1.85.1 test --locked
+      - name: Verify playback with generated audio
+        run: |
+          if ! command -v ffplay || ! command -v ffprobe; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          cargo +1.85.1 test --locked -- --ignored

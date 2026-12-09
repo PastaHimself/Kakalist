@@ -1,0 +1,15 @@
+[package]
+name = "kakalist-player"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+license = "GPL-3.0-only"
+description = "Kakalist native offline playlist core and command-line player"
+
+[lib]
+name = "kakalist_player"
+
+[[bin]]
+name = "kakalist"
+path = "src/main.rs"

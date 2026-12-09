@@ -1,0 +1,4 @@
+//! Offline playlist import and playback for the first native Kakalist client.
+#![forbid(unsafe_code)]
+pub mod playback;
+pub mod playlist;
