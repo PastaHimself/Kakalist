@@ -73,6 +73,8 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+      - name: Verify pinned FFmpeg/JNI Maven inputs before starting the native compilation
+        run: python3 rust/player/scripts/prefetch_desktop_jars.py "$RUNNER_TEMP/ffmpeg-build/downloads"
       - name: Prepare the pinned desktop FFmpeg dependency required by the app
         uses: ./.github/actions/desktop-ffmpeg
         with:
