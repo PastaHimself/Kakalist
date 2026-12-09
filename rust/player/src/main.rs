@@ -64,6 +64,11 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         )
         .map_err(|e| e.to_string());
     }
+    #[cfg(any(feature = "native-http", feature = "room-library"))]
+    if command == "bridge-offline-deck-v1" && args.len() == 1 {
+        return kakalist_player::offline_deck::bridge(io::stdin().lock(), io::stdout().lock())
+            .map_err(|e| e.to_string());
+    }
     #[cfg(feature = "native-http")]
     if command == "bridge-media-range-v1" && args.len() == 1 {
         return kakalist_player::media_range::bridge(

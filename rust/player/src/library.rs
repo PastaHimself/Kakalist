@@ -243,6 +243,13 @@ impl Library {
         Ok((e, list))
     }
     pub fn import(&self, path: &Path) -> io::Result<Import> {
+        self.import_with_count(path, 0..=crate::playlist::MAX_TRACKS)
+    }
+    pub(crate) fn import_with_count(
+        &self,
+        path: &Path,
+        allowed: std::ops::RangeInclusive<usize>,
+    ) -> io::Result<Import> {
         let source = source_location(path)?;
         let s = source
             .to_str()
@@ -279,6 +286,9 @@ impl Library {
         }
         out.seek(SeekFrom::Start(payload))?;
         let tracks = Playlist::read(&mut out)?.tracks().len();
+        if !allowed.contains(&tracks) {
+            return Err(invalid("playlist count outside this view's limit"));
+        }
         out.seek(SeekFrom::Start(COUNT_AT))?;
         out.write_all(&(tracks as u32).to_be_bytes())?;
         out.sync_all()?;

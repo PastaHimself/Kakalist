@@ -35,7 +35,8 @@ internal data class CatalogRow(
 internal data class CatalogPage(val rows: List<CatalogRow>, val more: Boolean)
 
 internal class CatalogEngine(private val binary: String, private val directory: String) {
-    fun page(q: CatalogView): CatalogPage {
+    fun call(protocol:String,request:JsonObject):JsonObject{
+        require(protocol=="bridge-catalog-v1" || protocol=="bridge-offline-deck-v1")
         val b = Path.of(binary)
         val d = Path.of(directory)
         require(
@@ -46,7 +47,7 @@ internal class CatalogEngine(private val binary: String, private val directory: 
                 Files.isDirectory(d, NOFOLLOW_LINKS)
         )
         val p =
-            ProcessBuilder(b.toString(), "bridge-catalog-v1")
+            ProcessBuilder(b.toString(),protocol)
                 .apply {
                     environment().clear()
                     environment()["KAKALIST_LIBRARY_DIR"] = d.toString()
@@ -62,20 +63,7 @@ internal class CatalogEngine(private val binary: String, private val directory: 
                 reader.submit<ByteArray> {
                     p.inputStream.use { it.readNBytes(3 * 1024 * 1024 + 1) }
                 }
-            p.outputStream.use {
-                it.write(
-                    buildJsonObject {
-                            put("v", 1)
-                            put("kind", q.kind)
-                            put("catalog", q.catalog)
-                            put("id", q.id)
-                            put("offset", q.offset)
-                            put("limit", 40)
-                        }
-                        .toString()
-                        .toByteArray(Charsets.UTF_8)
-                )
-            }
+            p.outputStream.use {it.write(request.toString().toByteArray(Charsets.UTF_8))}
             check(p.waitFor(4, TimeUnit.SECONDS) && p.exitValue() == 0)
             val data = bytes.get(1, TimeUnit.SECONDS)
             require(data.size <= 3 * 1024 * 1024)
@@ -83,6 +71,18 @@ internal class CatalogEngine(private val binary: String, private val directory: 
                 Json.parseToJsonElement(data.decodeToString(throwOnInvalidSequence = true))
                     .jsonObject
             require(obj.getValue("v").jsonPrimitive.int == 1)
+            return obj
+        } finally {
+            p.destroyForcibly()
+            try {
+                p.waitFor(1, TimeUnit.SECONDS)
+            } finally {
+                reader.shutdownNow()
+            }
+        }
+    }
+    fun page(q:CatalogView):CatalogPage {
+        val obj=call("bridge-catalog-v1",buildJsonObject{put("v",1);put("kind",q.kind);put("catalog",q.catalog);put("id",q.id);put("offset",q.offset);put("limit",40)})
             val rows = obj.getValue("rows").jsonArray
             require(rows.size <= 40)
             return CatalogPage(
@@ -98,15 +98,8 @@ internal class CatalogEngine(private val binary: String, private val directory: 
                 },
                 obj.getValue("more").jsonPrimitive.boolean,
             )
-        } finally {
-            p.destroyForcibly()
-            try {
-                p.waitFor(1, TimeUnit.SECONDS)
-            } finally {
-                reader.shutdownNow()
-            }
-        }
     }
+
 }
 
 @Composable

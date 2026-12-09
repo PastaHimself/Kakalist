@@ -21,6 +21,8 @@ on:
       - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMediaTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustOfflineDeck.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckJourneyTest.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManager.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManagerTest.kt'
@@ -62,6 +64,8 @@ on:
       - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMediaTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustOfflineDeck.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckJourneyTest.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManager.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManagerTest.kt'
@@ -291,6 +295,17 @@ jobs:
           s=E.parse(p).getroot()
           assert [s.get(k) for k in ("tests","failures","errors","skipped")]==["1","0","0","0"],s.attrib
           PYXML
+      - name: Import, restart, pick a repeated occurrence and decode original PCM through the desktop Library
+        run: |
+          export KAKALIST_TEST_DECK_BIN="$PWD/rust/player/target/release/kakalist"
+          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*OfflineDeckJourneyTest'
+          python3 - <<'PYDECK'
+          from pathlib import Path
+          from xml.etree.ElementTree import parse
+          p,=Path("desktopApp/build/test-results/jvmTest").glob("TEST-*OfflineDeckJourneyTest.xml")
+          s=parse(p).getroot()
+          assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["2","0","0","0"],s.attrib
+          PYDECK
       - name: Run the original desktop suites without a test-name filter
         run: |
           # Mandatory aggregate, in addition to the unskippable targeted parity gates above.

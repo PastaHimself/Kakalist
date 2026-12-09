@@ -22,3 +22,35 @@ tokens, exporting private history/settings, signing into personal accounts,
 or changing the default player. No such operation is necessary to try the
 isolated supported paths. Keep upstream, main, releases, and deployments
 untouched until the owner's separate full-parity criteria are met.
+
+## Audit of every feature advertised by the original release
+Source: [root README, original revision, lines 54–71](https://github.com/PastaHimself/Kakalist/blob/4d4df6beedfaaef8f2ce3409e75067096d0bf560/README.md#L54-L71).
+The baseline below is the **advertised scope**, not a claim that every original feature works.
+"Original only" means the old code remains present, not that a Rust release has passed its gate.
+
+| Advertised capability | Rust release status | Evidence still needed |
+|---|---|---|
+| YouTube Music signed out / signed in | Partial anonymous search; controlled audio only. | Full authorized provider playback, account changes, failure recovery and local queue continuity. Mock credentials cannot prove this. |
+| Android 7+, iOS 15+, Windows 10+, macOS 15+, Linux | Linux desktop paths demonstrated; two Android 35 device tests passed. | Lowest-supported Android/iOS; signed-out real app lifecycle; ARM simulator; native app packaging and smoke on minimum Windows/macOS and Linux. |
+| Material 3 Expressive | Original UI only; extra Rust experiment window is not Material UI parity. | Main navigation, player and accessibility semantics in a production build. |
+| Discord, Last.fm, ListenBrainz | Original only. | Explicit opt-in, redaction, offline/retry, no unexpected external sends. |
+| No ads | No new advertising code; not a verified provider-wide property. | Product/release review; do not turn this into work around provider restrictions. |
+| Listen Together | Original only. | Synchronization, reconnection, consent and participant controls in isolated local fixtures. |
+| Cast, F-Cast, SONOS, DLNA | Original only. | Network device/interruption/stop handoff tests; never cast a local path silently. |
+| Backup and imports from 30+ clients / 6 services | M3U plus one v2/Room69 backup path. | Format inventory, fidelity/ownership, and failure fixtures per actual importer; no blanket "all supported". |
+| Shazam recognition | Original only. | Permission/no-permission, recording lifecycle, denial, privacy and controlled fixtures. |
+| Lyrics translation and romanization | Original only. | Timed sync, Unicode, offline and provider error behavior. |
+| 15+ languages | Legacy translations remain. Experimental controls are English. | Translatable strings and layout, RTL/long-label/accessibility gates on the new surface. |
+| Android and desktop video | Original only. | Decoded video/audio sync, transport and foreground/background lifecycle; audio fixtures are insufficient. |
+| AI/explicit/SFW filters | Some existing blocklist behavior preserved through search/browse. | All filter modes through queue changes, autoplay, private/public sources and recovery. |
+| Canvas artwork | Original only. | Permissions, artwork lifecycle, offline behavior and provider tests. |
+| Player/thumbnail/miniplayer/background styles | Original settings retained; no Rust replacement proof. | UI settings parity, restart, theme and accessibility checks across targets. |
+| Custom fonts/icons | Original only. | Platform settings, fallback and accessibility across supported OS versions. |
+
+**Continuous desktop local journey:** a real Xvfb Library dialog imported generated M3U,
+reopened its Rust snapshot after the source playlist was removed, selected the third occurrence
+(including the same file twice), and produced byte-exact PCM through the original desktop file
+resolver and FFmpeg decoder. The test captured the dispatch callback rather than claiming that a
+physical sound device or all of PlayerState's background behavior was exercised. In production
+the callback enters the original PlayerState and refuses active remote playback. Missing media
+blocks dispatch; an escaping path, remote URI or disguised manifest never becomes a playable queue.

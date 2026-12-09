@@ -384,3 +384,25 @@ explicit existing action. A Rust check of the normalized acknowledgement can vet
 but cannot promote failure to success or resend the write. For a missing
 native library, the original Kotlin behavior remains. Synthetic mocked
 authenticated tests are not live account, library synchronization or permission parity.
+
+### An everyday desktop flow: local M3U → Rust library → original player
+Use a dedicated owner-only directory (`mkdir -m 700 /absolute/path/to/profile`).
+The optional **Library → Local playlists (Rust)** entry is shown only when
+`KAKALIST_RUST_OFFLINE_DECK_BIN` points at a native binary built with
+`--features native-http` or `--features room-library`, and
+`KAKALIST_RUST_CATALOG_DIR` points to that existing directory. These builds
+share JSON support; the local workflow does not contact a provider. Import a
+local M3U/M3U8, reopen it later and choose a specific track occurrence. Reimport
+of the same file atomically replaces its snapshot. Source playlists can be removed
+after import; the underlying media must still exist. This view accepts up to
+512 occurrences and a private directory with up to 512 saved snapshots.
+
+This initial workflow accepts signature-checked standalone WAV, FLAC and Ogg/Opus
+within the playlist directory, never a URL or an escaping file. If any entry is
+missing, unsupported or prohibited, the queue is **not** silently shortened.
+The original desktop player receives the selected index, all occurrence identities
+and no file paths in queue metadata. Paths are resolved in-process, not forwarded
+to a provider; protected local selection is disabled while casting, listening
+together or remote control is active. Open the Rust library after restarting to
+re-register local files; automatic restoration of the local queue is not established.
+Metadata reporting otherwise remains governed by the original desktop settings.

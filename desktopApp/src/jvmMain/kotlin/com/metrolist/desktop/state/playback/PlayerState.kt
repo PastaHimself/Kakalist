@@ -193,7 +193,9 @@ internal fun localPlaybackResource(
     videoId: String,
     hints: ContentHints,
 ): PlaybackResource? {
-    val uri = validatedLocalMediaUrl(hints.endpointParams ?: videoId.takeIf { it.startsWith("file:") }) ?: return null
+    val uri = if (videoId.startsWith("local_rust_deck_")) {
+        com.metrolist.desktop.ui.screens.OfflineDeckFiles.uri(videoId) ?: return null
+    } else validatedLocalMediaUrl(hints.endpointParams ?: videoId.takeIf { it.startsWith("file:") }) ?: return null
     return PlaybackResource(
         videoId = videoId,
         url = uri,
