@@ -16,9 +16,12 @@ path = "src/main.rs"
 
 [features]
 default = []
+native-http = ["dep:ureq", "dep:serde_json"]
 x11-ui = ["dep:x11rb", "dep:fontdue", "dep:rustix"]
 
 [dependencies]
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"], optional = true }
+serde_json = { version = "=1.0.157", optional = true }
 sha2 = "0.10.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]

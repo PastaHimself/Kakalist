@@ -26,6 +26,8 @@ import com.metrolist.shared.model.SearchSummary
 import com.metrolist.shared.model.SearchSummaryPage
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
+import com.metrolist.shared.model.AnonymousSongSearch
+import com.metrolist.shared.model.AnonymousSearchRefused
 import com.metrolist.shared.model.SearchPagePlanner
 import com.metrolist.shared.model.selectSearchPage
 import com.metrolist.shared.model.isVideoSong
@@ -518,9 +520,10 @@ internal class YouTubeSearchOperations(
         recordSearchHistory: Boolean,
         throwOnFailure: Boolean = false,
         planner: SearchPagePlanner? = null,
+        anonymousTransport: AnonymousSongSearch? = null,
     ): SearchResultPage? =
         withContext(responseDecodeDispatcher) {
-            searchFilteredOnCaller(query, filter, continuation, recordSearchHistory, throwOnFailure, planner)
+            searchFilteredOnCaller(query, filter, continuation, recordSearchHistory, throwOnFailure, planner, anonymousTransport)
         }
 
     private suspend fun searchFilteredOnCaller(
@@ -530,10 +533,25 @@ internal class YouTubeSearchOperations(
         recordSearchHistory: Boolean,
         throwOnFailure: Boolean = false,
         planner: SearchPagePlanner? = null,
+        anonymousTransport: AnonymousSongSearch? = null,
     ): SearchResultPage? =
         try {
+            val native = if (anonymousTransport != null && continuation == null && filter == SearchFilter.SONG &&
+                !recordSearchHistory && innerTube.cookie.isNullOrBlank()
+            ) {
+                try {
+                    anonymousTransport.firstPage(query, YouTubeClient.WEB_REMIX.clientVersion, innerTube.locale.hl, innerTube.locale.gl)
+                        ?.let(::decodeYouTubeJson)?.takeIf { it["contents"] is JsonObject }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (refused: AnonymousSearchRefused) {
+                    throw refused
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
             val response =
-                if (continuation != null) {
+                native ?: if (continuation != null) {
                     innerTube
                         .search(
                             YouTubeClient.WEB_REMIX,

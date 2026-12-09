@@ -10,6 +10,7 @@ on:
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeSearchOperations.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/SearchPagePlan.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/AnonymousSongSearch.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/SearchViewModel.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/playlistimport/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/settings/BackupRestoreSettings.kt'
@@ -28,6 +29,7 @@ on:
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeSearchOperations.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/SearchPagePlan.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/AnonymousSongSearch.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/SearchViewModel.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/playlistimport/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/settings/BackupRestoreSettings.kt'
@@ -36,6 +38,11 @@ on:
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/UniversalPlaylistParser.kt'
       - '.github/workflows/rust-player.yml'
   workflow_dispatch:
+
+# Do not run two long native FFmpeg/Gradle builds for successive pushes to the same PR.
+concurrency:
+  group: rust-migration-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -59,6 +66,7 @@ jobs:
           cargo +1.85.1 clippy --locked --all-features --all-targets -- -D warnings
           cargo +1.85.1 build --release --locked
           cargo +1.85.1 test --locked
+          cargo +1.85.1 test --all-features --locked
       - name: Verify playback with generated audio
         run: |
           if ! command -v ffplay || ! command -v ffprobe; then
@@ -102,14 +110,15 @@ jobs:
           persist-configuration-cache: 'false'
       - name: Build Rust import engine
         working-directory: rust/player
-        run: cargo build --release --locked --bin kakalist
+        run: cargo build --release --locked --features native-http --bin kakalist
       - name: Exercise the existing application import entry point on both engines
         run: |
           export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
           test -x "$KAKALIST_TEST_RUST_BIN"
           ./gradlew --no-scan :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest' \
             --tests '*DesktopRustSearchTest.providerPageToActualClickHandoff' \
-            --tests '*DesktopRustSearchTest.invalidResultsAndFailuresFallBackButCancellationPropagates'
+            --tests '*DesktopRustSearchTest.invalidResultsAndFailuresFallBackButCancellationPropagates' \
+            --tests '*DesktopRustSearchTest.nativeTransportRulesAndFallbackAreAccountSafe'
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustPlaylistImportTest.xml"))
@@ -118,6 +127,6 @@ jobs:
               raise SystemExit("Expected one executed, passing desktop import parity test")
           paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustSearchTest.xml"))
           cases = [tc for p in paths for tc in ET.parse(p).iter("testcase")]
-          if len(cases) != 2 or any(tc.find(t) is not None for tc in cases for t in ("skipped","error","failure")):
-              raise SystemExit("Expected both deterministic desktop search gate tests to execute and pass")
+          if len(cases) != 3 or any(tc.find(t) is not None for tc in cases for t in ("skipped","error","failure")):
+              raise SystemExit("Expected all three deterministic desktop search gate tests to execute and pass")
           PY

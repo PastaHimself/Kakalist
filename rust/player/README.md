@@ -110,3 +110,24 @@ export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
 ```
 
 The separate live probe is **optional**: add `KAKALIST_TEST_ANONYMOUS_SEARCH=1` and select `*DesktopRustSearchTest.liveSignedOutProviderResultCanReachClickHandoff`. It requests one neutral search through a fresh client, with in-memory settings, no user credentials/database, no tracking write and no account fallback; an unavailable service is reported as a failure, not replaced by a fixture.
+
+## Native anonymous first-page transport (optional)
+
+```sh
+cargo build --release --locked --features native-http --bin kakalist
+export KAKALIST_RUST_ANON_SEARCH_BIN="$PWD/target/release/kakalist"
+```
+
+Launch the existing desktop app with that environment, signed out, search-history recording off, then explicitly select **Songs**. This switch is independent of `KAKALIST_RUST_SEARCH_BIN` (page planning). Rust makes the HTTPS request itself, using the pinned client’s public version and the active language/region. Only first-page anonymous Songs searches qualify. Logged-in, history-recording, other-filter and continuation requests use the existing transport. Unset the variable and restart to revert.
+
+The executable accepts no host, API key, cookies or auth arguments. Its environment is erased (Windows retains only SystemRoot); the only configured endpoint is YouTube Music's HTTPS search, and redirects are disabled. It accepts bounded query/locale/version fields from stdin and never logs the response or query. Known Songs shelves are reconstructed from an allowlist of public display/playback metadata and a page cursor; the private raw HTTP response, response context, visitor data, menus/feedback tokens and telemetry are not returned. Unrecognized page layouts or ordinary transport failures fall back to the existing signed-out search instead of dropping rows. HTTP 401/403/429 is never retried through another transport. This interface is experimental; YouTube Music’s internal search shape is not a promised public API. Never claim authenticated support or audio playback from search results.
+
+Deterministic app tests cover eligibility/fallback, cancellation, suppression of retry after denial, and the empty subprocess environment. A separate, intentionally opt-in smoke runs a real Rust HTTPS search with the Kotlin HTTP engine **replaced by a test engine that fails any invocation**:
+
+```sh
+# Repository root, offline/isolated application profile recommended
+KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist" KAKALIST_TEST_ANONYMOUS_SEARCH=1 \
+  ./gradlew --no-scan :desktopApp:jvmTest --tests '*DesktopRustSearchTest.liveNativeHttpsSearchWithoutKotlinNetworkOrCredentials'
+```
+
+**Dependency review (2026-12-09).** New HTTP/JSON direct crates are pinned (Ureq with rustls/web PKI roots, serde_json); all resolved versions are locked. A public OSV exact-version query over the 93 locked registry packages found one existing, GUI-only unmaintained parser advisory, [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html), via fontdue → ttf-parser. It affects the optional local-system-font GUI path, not the HTTP stack. This is not a clean whole-app security finding or a guarantee of no vulnerabilities. No advisory was suppressed.

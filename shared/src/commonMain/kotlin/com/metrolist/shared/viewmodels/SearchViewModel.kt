@@ -4,6 +4,7 @@ import com.metrolist.innertubex.utils.YouTubeUrlParser
 import com.metrolist.shared.api.YouTubeRepository
 import com.metrolist.shared.auth.isDelegationInstallationOf
 import com.metrolist.shared.auth.isVisitorPublicationOf
+import com.metrolist.shared.model.AnonymousSongSearch
 import com.metrolist.shared.model.SearchPagePlanner
 import com.metrolist.shared.model.selectSearchPage
 import com.metrolist.shared.model.SearchFilter
@@ -37,6 +38,7 @@ class SearchViewModel(
     private val scope: CoroutineScope,
     private val repository: YouTubeRepository = GlobalYouTubeRepository.instance,
     private val pagePlanner: SearchPagePlanner? = null,
+    private val anonymousTransport: AnonymousSongSearch? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -227,6 +229,7 @@ class SearchViewModel(
                             filter,
                             recordSearchHistory = recordSearchHistory,
                             planner = pagePlanner,
+                            anonymousTransport = anonymousTransport,
                         )
                     if (isCurrentSearchRequest(_uiState.value, currentQuery, filter)) {
                         _uiState.update { state ->
@@ -285,6 +288,7 @@ class SearchViewModel(
                             continuation,
                             recordSearchHistory = recordSearchHistory,
                             planner = pagePlanner,
+                            anonymousTransport = anonymousTransport,
                         )
                     val latest = _uiState.value
                     if (loadMoreGeneration != generation || !isCurrentSearchRequest(latest, query, filter, submitted) ||

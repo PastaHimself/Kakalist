@@ -62,6 +62,7 @@ import com.metrolist.shared.generated.resources.albums
 import com.metrolist.shared.generated.resources.artists
 import com.metrolist.shared.generated.resources.playlists
 import com.metrolist.shared.generated.resources.songs
+import com.metrolist.shared.model.AnonymousSongSearch
 import com.metrolist.shared.model.SearchPagePlanner
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.AlbumPage
@@ -1894,6 +1895,7 @@ class YouTubeRepository(
         recordSearchHistory: Boolean = false,
         allowOfflineFallback: Boolean = true,
         planner: SearchPagePlanner? = null,
+        anonymousTransport: AnonymousSongSearch? = null,
     ): SearchResultPage {
         check(allowOfflineFallback || PlaybackNetworkStateStore.current.connected) { "Network unavailable for track resolution" }
         val wasConnected = PlaybackNetworkStateStore.current.connected
@@ -1907,6 +1909,7 @@ class YouTubeRepository(
                         recordSearchHistory,
                         throwOnFailure = !allowOfflineFallback,
                         planner = planner,
+                        anonymousTransport = anonymousTransport,
                     )
                 }
             } else {

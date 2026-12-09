@@ -7,3 +7,6 @@ pub mod library;
 
 pub mod search;
 pub mod wire;
+
+#[cfg(feature = "native-http")]
+pub mod search_transport;

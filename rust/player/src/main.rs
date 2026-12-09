@@ -47,6 +47,14 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         println!("{HELP}");
         return Ok(());
     }
+    #[cfg(feature = "native-http")]
+    if command == "bridge-anon-search-v1" && args.len() == 1 {
+        return kakalist_player::search_transport::bridge(
+            io::stdin().lock(),
+            BufWriter::new(io::stdout().lock()),
+        )
+        .map_err(|e| e.to_string());
+    }
     if command == "bridge-search-v1" && args.len() == 1 {
         return kakalist_player::search::protocol(
             io::stdin().lock(),

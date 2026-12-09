@@ -85,6 +85,65 @@ class DesktopRustSearchTest {
         }
         Unit
     }
+    @Test fun nativeTransportRulesAndFallbackAreAccountSafe() = runBlocking {
+        val planner=engine()
+        val command=DesktopAnonymousSearch.command(java.io.File("/not-executed-test-engine"))
+        assertTrue(command.environment().keys.all { it == "SystemRoot" && System.getProperty("os.name").startsWith("Windows",true) })
+        assertEquals(listOf(java.io.File("/not-executed-test-engine").absolutePath,"bridge-anon-search-v1"),command.command())
+        var requests=0
+        val client=HttpClient(MockEngine {
+            requests++
+            respond(response(), HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+        }) {install(ContentNegotiation){json(Json {ignoreUnknownKeys=true})}}
+        try {
+            val tube=InnerTube(client,retryDelay={})
+            val repo=YouTubeRepository(tube)
+            suspend fun get(transport: AnonymousSongSearch?, history: Boolean=false, filter: SearchFilter=SearchFilter.SONG) =
+                repo.searchFiltered("fixture",filter,recordSearchHistory=history,allowOfflineFallback=false,planner=planner,anonymousTransport=transport)
+            var nativeCalls=0
+            val ok=AnonymousSongSearch { q,v,hl,gl ->nativeCalls++;assertEquals("fixture",q);assertTrue(v.isNotBlank()&&hl.isNotBlank()&&gl==tube.locale.gl);response()}
+            val baseline=get(null); val prior=requests
+            assertEquals(baseline,get(ok));assertEquals(1,nativeCalls);assertEquals(prior,requests)
+            for (bad in listOf(AnonymousSongSearch{_,_,_,_-> null}, AnonymousSongSearch{_,_,_,_->"invalid json"}, AnonymousSongSearch{_,_,_,_->error("not available")})) {
+                val before=requests
+                assertEquals(baseline,get(bad));assertEquals(before+1,requests)
+            }
+            for (status in listOf(401,403,429)){
+                val before=requests
+                assertTrue(runCatching{get(AnonymousSongSearch{_,_,_,_->throw AnonymousSearchRefused(status)})}.isFailure)
+                assertEquals(before,requests)
+            }
+            val before=nativeCalls
+            get(ok,history=true);get(ok,filter=SearchFilter.VIDEO)
+            tube.cookie="TEST_SESSION=synthetic-no-account"
+            get(ok)
+            assertEquals(before,nativeCalls)
+        } finally {client.close()}
+        Unit
+    }
+    @Test fun liveNativeHttpsSearchWithoutKotlinNetworkOrCredentials() = runBlocking {
+        assumeTrue("separate anonymous network smoke", System.getenv("KAKALIST_TEST_ANONYMOUS_SEARCH") == "1")
+        val planner=engine()
+        val transport=requireNotNull(DesktopAnonymousSearch.configured(System.getenv("KAKALIST_TEST_RUST_BIN")))
+        var projections=0
+        val projectionSpy=AnonymousSongSearch {q,v,hl,gl->
+            val safe=requireNotNull(transport.firstPage(q,v,hl,gl))
+            check(listOf("responseContext","visitorData","trackingParams","feedbackToken","loggingDirectives").none(safe::contains))
+            projections++;safe
+        }
+        var legacyCalls=0
+        val client=HttpClient(MockEngine { legacyCalls++; error("Kotlin HTTP transport must not run in Rust network proof") }) {
+            install(ContentNegotiation){json(Json{ignoreUnknownKeys=true})}
+        }
+        try{
+            val page=YouTubeRepository(InnerTube(client,retryDelay={})).searchFiltered("Beethoven Symphony No. 5",SearchFilter.SONG,recordSearchHistory=false,allowOfflineFallback=false,planner=planner,anonymousTransport=projectionSpy)
+            assertTrue(page.items.isNotEmpty()); assertEquals(0,legacyCalls);assertEquals(1,projections)
+            val song=page.items.filterIsInstance<SongItem>().first()
+            assertTrue(song.id.isNotBlank() && song.title.isNotBlank() && song.artists.isNotEmpty())
+            assertTrue(dispatchPlayableSearchItem(song,emptyList()){ selected,_->assertEquals(song.id,selected.id)})
+            println("Rust HTTPS delivered ${page.items.size} sanitized provider results to desktop; Kotlin HTTP calls: $legacyCalls; media bytes not requested.")
+        } finally{client.close()}
+    }
     /** Optional live transport probe: new client, in-memory settings, no database/auth state, no remote history writes. */
     @Test fun liveSignedOutProviderResultCanReachClickHandoff() = runBlocking {
         assumeTrue("separate network probe; not a deterministic CI gate", System.getenv("KAKALIST_TEST_ANONYMOUS_SEARCH") == "1")
