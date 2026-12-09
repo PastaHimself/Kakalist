@@ -21,10 +21,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-simulator:
-    runs-on: macos-26
+    # One standard public ARM alternative after repeated macos-26 capacity failures.
+    # actions/runner-images documents Xcode 26.3 + iOS 26.2 simulator on macos-15 ARM.
+    runs-on: macos-15
     timeout-minutes: 90
     env:
       ORG_GRADLE_PROJECT_kakalistRustIosPlaylist: 'true'
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,6 +39,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
+          xcodebuild -version | grep -F 'Xcode 26.3'
+          xcrun --sdk iphonesimulator --show-sdk-version | grep -E '^26[.]'
           rustup toolchain install 1.85.1 --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
           RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_apple_playlist.sh "$RUNNER_TEMP/kakalist-apple"
           echo "ORG_GRADLE_PROJECT_kakalistRustIosLibDir=$RUNNER_TEMP/kakalist-apple" >> "$GITHUB_ENV"
