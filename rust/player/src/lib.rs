@@ -5,4 +5,5 @@ pub mod playlist;
 
 pub mod library;
 
+pub mod search;
 pub mod wire;

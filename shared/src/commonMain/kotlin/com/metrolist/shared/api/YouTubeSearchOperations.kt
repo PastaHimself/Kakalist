@@ -26,7 +26,8 @@ import com.metrolist.shared.model.SearchSummary
 import com.metrolist.shared.model.SearchSummaryPage
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
-import com.metrolist.shared.model.filterEpisodeSearchResults
+import com.metrolist.shared.model.SearchPagePlanner
+import com.metrolist.shared.model.selectSearchPage
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.SongBlockSnapshot
@@ -516,9 +517,10 @@ internal class YouTubeSearchOperations(
         continuation: String?,
         recordSearchHistory: Boolean,
         throwOnFailure: Boolean = false,
+        planner: SearchPagePlanner? = null,
     ): SearchResultPage? =
         withContext(responseDecodeDispatcher) {
-            searchFilteredOnCaller(query, filter, continuation, recordSearchHistory, throwOnFailure)
+            searchFilteredOnCaller(query, filter, continuation, recordSearchHistory, throwOnFailure, planner)
         }
 
     private suspend fun searchFilteredOnCaller(
@@ -527,6 +529,7 @@ internal class YouTubeSearchOperations(
         continuation: String?,
         recordSearchHistory: Boolean,
         throwOnFailure: Boolean = false,
+        planner: SearchPagePlanner? = null,
     ): SearchResultPage? =
         try {
             val response =
@@ -669,10 +672,8 @@ internal class YouTubeSearchOperations(
                         ?.jsonPrimitive
                         ?.contentOrNull
 
-            SearchResultPage(
-                BlockedContent.filterItems(items.distinctBy { it.id }.filterEpisodeSearchResults(filter)),
-                nextContinuation,
-            )
+            val selected = selectSearchPage(items, filter, nextContinuation, repeatedNext = false, planner = planner)
+            selected.copy(items = BlockedContent.filterItems(selected.items))
         } catch (e: CancellationException) {
             throw e
         } catch (error: Exception) {

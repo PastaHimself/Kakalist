@@ -3,6 +3,14 @@ on:
   pull_request:
     paths:
       - 'rust/player/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/search/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeSearchOperations.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/SearchPagePlan.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/SearchViewModel.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/playlistimport/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/settings/BackupRestoreSettings.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/**'
@@ -13,6 +21,14 @@ on:
     branches: [main]
     paths:
       - 'rust/player/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/search/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeSearchOperations.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/SearchPagePlan.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/SearchViewModel.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/playlistimport/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/settings/BackupRestoreSettings.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/**'
@@ -91,11 +107,17 @@ jobs:
         run: |
           export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
           test -x "$KAKALIST_TEST_RUST_BIN"
-          ./gradlew --no-scan :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest'
+          ./gradlew --no-scan :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest' \
+            --tests '*DesktopRustSearchTest.providerPageToActualClickHandoff' \
+            --tests '*DesktopRustSearchTest.invalidResultsAndFailuresFallBackButCancellationPropagates'
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustPlaylistImportTest.xml"))
           cases = [tc for p in paths for tc in ET.parse(p).iter("testcase") if tc.attrib.get("name","").startswith("bothEnginesFeed")]
           if len(cases) != 1 or any(cases[0].find(tag) is not None for tag in ("skipped","error","failure")):
               raise SystemExit("Expected one executed, passing desktop import parity test")
+          paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustSearchTest.xml"))
+          cases = [tc for p in paths for tc in ET.parse(p).iter("testcase")]
+          if len(cases) != 2 or any(tc.find(t) is not None for tc in cases for t in ("skipped","error","failure")):
+              raise SystemExit("Expected both deterministic desktop search gate tests to execute and pass")
           PY

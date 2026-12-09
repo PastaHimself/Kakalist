@@ -93,3 +93,20 @@ scripts/smoke_jvm.sh ./target/release/kakalist
 ```
 
 Optional `KOTLINC=/absolute/path/to/kotlinc` uses an installed compiler instead of the repository Gradle distribution's Kotlin compiler. For the complete desktop application import test, set `KAKALIST_TEST_RUST_BIN` to the absolute binary path and run `./gradlew :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest'` at the repository root with the normal application build prerequisites.
+
+## Desktop provider search experiment (separate opt-in)
+
+Set `KAKALIST_RUST_SEARCH_BIN` to your absolute trusted `kakalist` executable and restart the desktop application. Unset it to revert. This is the existing search screen, **not** a new catalog: the repository still performs the provider HTTP request, metadata parsing, history rules and blocking checks. Rust plans which ordered results survive deduplication (first occurrence wins) and episode-only filtering. It also prevents reusing an already-consumed pagination cursor. Album, artist, playlist and other categories are not assumed to be playable songs. Original typed items, metadata and click actions stay with the app. Normal search summary, suggestions and immediate link navigation are unchanged. A native error, invalid executable, corrupt result, missing category or timeout falls back to Kotlin without discarding the user's search; cancellation is never interpreted as a successful fallback.
+
+The local v1 subprocess receives only candidates' public IDs, episode flags and three booleans (episode-only, next cursor exists, cursor repeats). It **never receives** a query, raw provider JSON, cursor value, cookie, account header, stream URL or file path. A migration validation pass checks native-selected positions against the source list before application use; this intentionally trades speed for safety and makes no performance claim. The Rust planning core has no network dependency. A play-click handoff is not proof that the provider delivered playable audio.
+
+For a reproducible provider-fixture → repository → native planner → desktop play-click test, use:
+
+```sh
+# Repository root, with the app's pinned submodules checked out:
+export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
+./gradlew :desktopApp:jvmTest --tests '*DesktopRustSearchTest.providerPageToActualClickHandoff' \
+  --tests '*DesktopRustSearchTest.invalidResultsAndFailuresFallBackButCancellationPropagates'
+```
+
+The separate live probe is **optional**: add `KAKALIST_TEST_ANONYMOUS_SEARCH=1` and select `*DesktopRustSearchTest.liveSignedOutProviderResultCanReachClickHandoff`. It requests one neutral search through a fresh client, with in-memory settings, no user credentials/database, no tracking write and no account fallback; an unavailable service is reported as a failure, not replaced by a fixture.
