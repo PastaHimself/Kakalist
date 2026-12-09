@@ -2,6 +2,12 @@ package com.metrolist.desktop.search
 
 import com.metrolist.shared.model.AnonymousSearchRefused
 import com.metrolist.shared.model.AnonymousSongSearch
+import com.metrolist.shared.model.AnonymousPagedSearch
+import com.metrolist.shared.model.AnonymousQueryScope
+import com.metrolist.shared.model.RUST_ANON_CURSOR_PREFIX
+import com.metrolist.shared.model.SearchFilter
+import kotlinx.serialization.json.*
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import java.io.DataInputStream
@@ -21,11 +27,56 @@ internal object DesktopAnonymousSearch {
         if (setting.isNullOrBlank()) return null
         val bin = File(setting)
         if (!bin.isAbsolute || !bin.isFile || !bin.canExecute()) return null
-        return AnonymousSongSearch { q, ver, hl, gl -> runInterruptible(Dispatchers.IO) { invoke(bin,q,ver,hl,gl) } }
+        return Paged { s,c ->
+            val body=buildJsonObject {put("v",2);put("query",s.query);put("filter",s.filter.name);put("version",s.version);put("hl",s.hl);put("gl",s.gl);put("cursor",c.orEmpty())}.toString().toByteArray(Charsets.UTF_8)
+            if(body.size>95000)null else runInterruptible(Dispatchers.IO) { invoke(bin,body) }
+        }
+    }
+
+    /** Bound server cursors live only in memory; repeated provider cursors map to the same handle. */
+    internal class Paged(
+        private val now:()->Long=System::nanoTime,
+        private val fetch:suspend (AnonymousQueryScope,String?)->String?,
+    ):AnonymousPagedSearch{
+        private data class Held(val scope:String,val cursor:String,val until:Long)
+        private val cache=linkedMapOf<String,Held>()
+        private fun tag(scope:AnonymousQueryScope):String {
+            val h=java.security.MessageDigest.getInstance("SHA-256")
+            for(s in listOf(scope.query,scope.filter.name,scope.version,scope.hl,scope.gl)){
+                val b=s.toByteArray(Charsets.UTF_8);h.update(java.nio.ByteBuffer.allocate(4).putInt(b.size).array());h.update(b)
+            }
+            return java.util.HexFormat.of().formatHex(h.digest())
+        }
+        private var generation=0L
+        @Synchronized override fun clearSession(){generation++;cache.clear()}
+        @Synchronized private fun handle(scope:AnonymousQueryScope,c:String):String{
+            require(c.isNotEmpty() && c.length<=32768 && c.all{it.code in 33..126})
+            val t=now();cache.entries.removeIf{it.value.until<=t}
+            cache.entries.firstOrNull{it.value.scope==tag(scope) && it.value.cursor==c}?.let{return it.key}
+            if(cache.size>=64)cache.remove(cache.keys.first())
+            val h=RUST_ANON_CURSOR_PREFIX+UUID.randomUUID().toString()
+            cache[h]=Held(tag(scope),c,t+TimeUnit.MINUTES.toNanos(5));return h
+        }
+        @Synchronized override fun resolve(scope:AnonymousQueryScope,handle:String):String?=cache[handle]?.takeIf{it.scope==tag(scope) && it.until>now()}?.cursor
+        override suspend fun firstPage(query:String,publicClientVersion:String,language:String,country:String)=page(AnonymousQueryScope(query,SearchFilter.SONG,publicClientVersion,language,country),null)
+        override suspend fun page(scope:AnonymousQueryScope,ownProviderCursor:String?):String?{
+            if(ownProviderCursor!=null && synchronized(this){cache.values.none{it.scope==tag(scope) && it.cursor==ownProviderCursor && it.until>now()}})return null
+            val epoch=synchronized(this){generation}
+            val doc=fetch(scope,ownProviderCursor)?:return null
+            fun mask(v:JsonElement):JsonElement=when(v){
+                is JsonObject->JsonObject(v.mapValues{(k,value)->if(k=="continuation")JsonPrimitive(handle(scope,value.jsonPrimitive.content))else mask(value)})
+                is JsonArray->JsonArray(v.map(::mask));else->v
+            }
+            val clean=Json.parseToJsonElement(doc)
+            return synchronized(this){
+                if(generation!=epoch)throw kotlinx.coroutines.CancellationException("Anonymous search context changed")
+                mask(clean).toString()
+            }
+        }
     }
 
     internal fun command(bin: File): ProcessBuilder {
-        val builder=ProcessBuilder(bin.absolutePath,"bridge-anon-search-v1").redirectError(ProcessBuilder.Redirect.DISCARD)
+        val builder=ProcessBuilder(bin.absolutePath,"bridge-anon-search-v2").redirectError(ProcessBuilder.Redirect.DISCARD)
         // The native bridge needs no Git, provider, cloud, proxy or other inherited account/environment secrets.
         val env=builder.environment()
         val runtime=if (System.getProperty("os.name").startsWith("Windows",true)) env["SystemRoot"] else null
@@ -34,15 +85,12 @@ internal object DesktopAnonymousSearch {
         return builder
     }
 
-    private fun invoke(bin: File, query: String, version: String, hl: String, gl: String): String? {
-        val fields=listOf(version,query,hl,gl).map { it.toByteArray(Charsets.UTF_8) }
-        if (fields.zip(listOf(1..64,1..4096,1..40,0..2)).any { (b,range)->b.size !in range }) return null
+    private fun invoke(bin: File, body:ByteArray): String? {
         val p=command(bin).start()
         val pool=Executors.newFixedThreadPool(2){r->Thread(r,"kakalist-anonymous-transport").apply{isDaemon=true}}
         try {
             val write=pool.submit {DataOutputStream(p.outputStream).use { out ->
-                out.write("KKAQS1\r\n".toByteArray(Charsets.US_ASCII))
-                fields.forEach{out.writeInt(it.size);out.write(it)}
+                out.write(body)
             }}
             val read=pool.submit<String?> {DataInputStream(p.inputStream.buffered()).use { input ->
                 require(input.readNBytes(8).contentEquals("KKARS1\r\n".toByteArray(Charsets.US_ASCII)))

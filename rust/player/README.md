@@ -1,5 +1,6 @@
 # Kakalist native player: offline playlists
 
+**Release status:** [What works and what still blocks replacing the original app](PARITY.md).
 This is a staged Rust migration, not a replacement for the Android, iOS or desktop app. The existing builds, library and accounts are untouched. The native command reads your M3U/M3U8, displays the tracks, and plays locally available audio in order. You do not need to sign in.
 
 ## Try it
@@ -338,3 +339,25 @@ On 2026-12-09 an exact-version OSV check of all 144 locked registry packages
 returned no advisory matches. That is point-in-time dependency evidence, not
 a guarantee. The original unfiltered JVM and shared suites remain separate
 required gates; passing the synthetic migration checks cannot override them.
+
+### Signed-out filtered search and continuations (experimental protocol v2)
+
+The same default-off desktop setting now supports all nine existing filtered
+tabs when the provider returns a supported responsive shelf. This is the
+original filtered search, parser, blocklist and click-to-queue path, not
+generic browsing or authenticated playback. Unsupported layouts go through
+the existing client rather than being silently emptied. Queries never carry
+cookies, auth headers, account IDs or saved visitor data to the native worker.
+The original account/history path is unchanged for non-native cursors.
+
+The fixed endpoint and filter parameters match this checkout. For a native
+second page it sends the cursor only as the pinned API's separate `continuation`
+and `ctoken` query parameters with a public context body. The desktop process
+only accepts cursors it issued itself, bound to exact query/filter/release/
+locale. The UI receives random handles, not untrusted provider values;
+repeated tokens map to the same handle for the existing cycle detector.
+The 64-entry in-memory table binds a hash of the query context, not stored search text. Handles expire in five minutes and clear on signed-in/history-enabled search; expired or cross-scope
+handles fail closed and require starting a fresh search. A retryable ordinary
+failure may use the original Kotlin transport with the resolved cursor only
+in the same anonymous context. HTTP 401/403/429 is never retried through an
+alternative engine. No media/data or private fields are logged.

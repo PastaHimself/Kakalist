@@ -75,6 +75,9 @@ fn public_fields(v: &Value) -> Value {
                     let safe = matches!(
                         k.as_str(),
                         "musicResponsiveListItemRenderer"
+                            | "musicItemRendererDisplayPolicy"
+                            | "onTap"
+                            | "thumbnailRenderer"
                             | "playlistItemData"
                             | "videoId"
                             | "flexColumns"
@@ -185,7 +188,7 @@ fn project(v: &Value) -> Option<Value> {
                     .first()?
                     .pointer("/nextContinuationData/continuation")?
                     .as_str()?;
-                if cursor.len() > 32768 {
+                if !cursor_ok(cursor) || array.len() != 1 {
                     return None;
                 }
                 result["continuations"] = json!([{"nextContinuationData":{"continuation":cursor}}]);
@@ -195,7 +198,7 @@ fn project(v: &Value) -> Option<Value> {
     }
     Some(json!({"contents":{"sectionListRenderer":{"contents":out}}}))
 }
-fn response(input: impl Read) -> io::Result<Fetch> {
+pub fn response(input: impl Read) -> io::Result<Fetch> {
     let mut buf = vec![];
     input.take(LIMIT as u64 + 1).read_to_end(&mut buf)?;
     if buf.len() > LIMIT {
@@ -212,17 +215,29 @@ fn response(input: impl Read) -> io::Result<Fetch> {
 }
 pub fn fetch(version: &str, query: &str, hl: &str, gl: &str) -> io::Result<Fetch> {
     let body = request(version, query, hl, gl)?;
+    http(body, None)
+}
+fn http(body: Value, cursor: Option<&str>) -> io::Result<Fetch> {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(12))
         .redirects(0)
         .user_agent("Kakalist anonymous search")
         .build();
-    match agent
-        .post(ENDPOINT)
+    let mut req = agent.post(ENDPOINT);
+    if let Some(c) = cursor {
+        req = req.query("continuation", c).query("ctoken", c);
+    }
+    match req
         .set("Content-Type", "application/json")
         .send_string(&body.to_string())
     {
-        Ok(r) if r.status() == 200 => response(r.into_reader()),
+        Ok(r) if r.status() == 200 => {
+            if cursor.is_some() {
+                next_response(r.into_reader())
+            } else {
+                response(r.into_reader())
+            }
+        }
         Err(ureq::Error::Status(code, _)) if matches!(code, 401 | 403 | 429) => {
             Ok(Fetch::Refused(code))
         }
@@ -232,6 +247,9 @@ pub fn fetch(version: &str, query: &str, hl: &str, gl: &str) -> io::Result<Fetch
 pub fn bridge(input: impl Read, mut out: impl Write) -> io::Result<()> {
     let (version, query, hl, gl) = payload(input)?;
     let result = fetch(&version, &query, &hl, &gl)?;
+    write_result(result, &mut out)
+}
+fn write_result(result: Fetch, mut out: impl Write) -> io::Result<()> {
     out.write_all(OUT)?;
     match result {
         Fetch::Data(data) => {
@@ -250,9 +268,165 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> io::Result<()> {
     }
     out.flush()
 }
+// V2 remains a fixed endpoint: nine explicit app filters only, anonymous context only.
+fn filter_value(filter: &str) -> Option<&'static str> {
+    Some(match filter {
+        "SONG" => SONG_FILTER,
+        "VIDEO" => "EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D",
+        "ALBUM" => "EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D",
+        "ARTIST" => "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D",
+        "FEATURED_PLAYLIST" => "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D",
+        "COMMUNITY_PLAYLIST" => "EgeKAQQoAEABagoQAxAEEAoQCRAF",
+        "PODCAST" => "EgWKAQJQAWoKEAkQChAFEAMQBA%3D%3D",
+        "EPISODE" => "EgWKAQJIAWoKEAkQChAFEAMQBA%3D%3D",
+        "PROFILE" => "EgWKAQJYAWoSEAUQCRADEAQQEBAVEAoQDhAR",
+        _ => return None,
+    })
+}
+fn cursor_ok(c: &str) -> bool {
+    !c.is_empty() && c.len() <= 32768 && c.bytes().all(|b| b.is_ascii_graphic())
+}
+fn projected_continuation(v: &Value) -> Option<Value> {
+    let s = v.pointer("/continuationContents/musicShelfContinuation")?;
+    let mut rows = vec![];
+    let mut cursor = None;
+    let key = s.pointer("/continuations/0/nextContinuationData/continuation");
+    if let Some(v) = key {
+        let c = v.as_str()?;
+        if !cursor_ok(c) {
+            return None;
+        }
+        cursor = Some(c.to_owned());
+    }
+    for row in s.get("contents")?.as_array()? {
+        if let Some(r) = row.get("continuationItemRenderer") {
+            let c = r
+                .pointer("/continuationEndpoint/continuationCommand/token")?
+                .as_str()?;
+            if !cursor_ok(c) || cursor.as_deref().is_some_and(|v| v != c) {
+                return None;
+            }
+            cursor = Some(c.to_owned());
+            continue;
+        }
+        if !row
+            .pointer("/musicResponsiveListItemRenderer/flexColumns")?
+            .is_array()
+        {
+            return None;
+        }
+        rows.push(public_fields(row));
+    }
+    if s.get("continuations").is_some_and(|v| {
+        v.as_array()
+            .is_none_or(|a| a.len() > 1 || (!a.is_empty() && key.is_none()))
+    }) {
+        return None;
+    }
+    let mut shelf = json!({"contents":rows});
+    if let Some(c) = cursor {
+        shelf["continuations"] = json!([{"nextContinuationData":{"continuation":c}}]);
+    }
+    Some(json!({"continuationContents":{"musicShelfContinuation":shelf}}))
+}
+pub fn next_response(input: impl Read) -> io::Result<Fetch> {
+    let mut buf = vec![];
+    input.take(LIMIT as u64 + 1).read_to_end(&mut buf)?;
+    if buf.len() > LIMIT {
+        return Err(invalid());
+    }
+    let v: Value = serde_json::from_slice(&buf).map_err(|_| invalid())?;
+    if v.get("error").is_some() {
+        return Err(invalid());
+    }
+    match projected_continuation(&v) {
+        Some(p) => Ok(Fetch::Data(serde_json::to_vec(&p).map_err(|_| invalid())?)),
+        None => Ok(Fetch::Unavailable),
+    }
+}
+pub fn bridge_v2(input: impl Read, out: impl Write) -> io::Result<()> {
+    bridge_v2_with(input, out, http)
+}
+/// Injection is code-only for offline deterministic clients/tests. Production has no configurable origin.
+pub fn bridge_v2_with(
+    input: impl Read,
+    out: impl Write,
+    fetch: impl FnOnce(Value, Option<&str>) -> io::Result<Fetch>,
+) -> io::Result<()> {
+    let mut b = vec![];
+    input.take(95_001).read_to_end(&mut b)?;
+    if b.len() > 95_000 {
+        return Err(invalid());
+    }
+    let v: Value = serde_json::from_slice(&b).map_err(|_| invalid())?;
+    let obj = v.as_object().filter(|m| m.len() == 7).ok_or_else(invalid)?;
+    if obj.get("v").and_then(Value::as_u64) != Some(2) {
+        return Err(invalid());
+    }
+    let s = |key: &str| obj.get(key).and_then(Value::as_str).ok_or_else(invalid);
+    let mut body = request(s("version")?, s("query")?, s("hl")?, s("gl")?)?;
+    let filter = filter_value(s("filter")?).ok_or_else(invalid)?;
+    let raw = s("cursor")?;
+    let cursor = if raw.is_empty() {
+        body["params"] = json!(filter);
+        None
+    } else {
+        if !cursor_ok(raw) {
+            return Err(invalid());
+        }
+        body.as_object_mut().unwrap().remove("params");
+        body.as_object_mut().unwrap().remove("query");
+        Some(raw)
+    };
+    write_result(fetch(body, cursor)?, out)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn all_filters_match_the_pinned_app_and_continuation_is_scoped() {
+        let model = include_str!(
+            "../../../shared/src/commonMain/kotlin/com/metrolist/shared/model/Models.kt"
+        );
+        for filter in [
+            "SONG",
+            "VIDEO",
+            "ALBUM",
+            "ARTIST",
+            "FEATURED_PLAYLIST",
+            "COMMUNITY_PLAYLIST",
+            "PODCAST",
+            "EPISODE",
+            "PROFILE",
+        ] {
+            let expected = filter_value(filter).unwrap();
+            assert!(model.contains(&format!("{filter}(\"{expected}\"")));
+            for cursor in ["", "synthetic+/%"] {
+                let req = json!({"v":2,"version":"1.0","query":"fixture","hl":"en","gl":"US","filter":filter,"cursor":cursor});
+                bridge_v2_with(req.to_string().as_bytes(), Vec::new(), |body, c| {
+                    assert!(body.get("context").is_some());
+                    if cursor.is_empty() {
+                        assert_eq!(c, None);
+                        assert_eq!(body["params"], expected)
+                    } else {
+                        assert_eq!(c, Some(cursor));
+                        assert_eq!(body.as_object().unwrap().len(), 1)
+                    }
+                    Ok(Fetch::Unavailable)
+                })
+                .unwrap();
+            }
+        }
+        let page = json!({"continuationContents":{"musicShelfContinuation":{"contents":[{"musicResponsiveListItemRenderer":{"flexColumns":[],"musicItemRendererDisplayPolicy":"GREY","trackingParams":"SECRET"}},{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"next"},"clickTrackingParams":"SECRET"}}}]}}});
+        let p = projected_continuation(&page).unwrap().to_string();
+        assert!(p.contains("next") && p.contains("GREY") && !p.contains("SECRET"));
+        for bad in [
+            json!({"unknown":{}}),
+            json!({"continuationContents":{"musicShelfContinuation":{"contents":[{"unknownRenderer":{}}]}}}),
+        ] {
+            assert!(projected_continuation(&bad).is_none());
+        }
+    }
     #[test]
     fn fixed_public_request_does_not_accept_credentials_or_arbitrary_origin() {
         let r = request("1.20261201.00.00", "Beethoven", "en", "US").unwrap();

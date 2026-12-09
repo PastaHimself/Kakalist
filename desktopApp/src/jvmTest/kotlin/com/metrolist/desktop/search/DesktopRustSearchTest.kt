@@ -89,7 +89,7 @@ class DesktopRustSearchTest {
         val planner=engine()
         val command=DesktopAnonymousSearch.command(java.io.File("/not-executed-test-engine"))
         assertTrue(command.environment().keys.all { it == "SystemRoot" && System.getProperty("os.name").startsWith("Windows",true) })
-        assertEquals(listOf(java.io.File("/not-executed-test-engine").absolutePath,"bridge-anon-search-v1"),command.command())
+        assertEquals(listOf(java.io.File("/not-executed-test-engine").absolutePath,"bridge-anon-search-v2"),command.command())
         var requests=0
         val client=HttpClient(MockEngine {
             requests++
@@ -121,6 +121,70 @@ class DesktopRustSearchTest {
         } finally {client.close()}
         Unit
     }
+    @Test fun nativeFilteredPagingIsScopedAndReachesExistingQueuePolicy() = runBlocking {
+        val path=System.getenv("KAKALIST_TEST_SEARCH_PAGES")
+        assumeTrue("requires the Rust protocol fixture executable",path!=null)
+        val pages=DesktopAnonymousSearch.configured(path) as AnonymousPagedSearch
+        var legacy=0
+        val client=HttpClient(MockEngine { legacy++
+            check(it.url.parameters["continuation"]=="legacy-only")
+            respond("""{"continuationContents":{"musicShelfContinuation":{"contents":[]}}}""",HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+        }){install(ContentNegotiation){json(Json {ignoreUnknownKeys=true})}}
+        try{
+            val tube=InnerTube(client,retryDelay={})
+            val repo=YouTubeRepository(tube)
+            suspend fun get(q:String="fixture",f:SearchFilter=SearchFilter.SONG,c:String?=null,history:Boolean=false)=
+                repo.searchFiltered(q,f,continuation=c,recordSearchHistory=history,allowOfflineFallback=false,planner=engine(),anonymousTransport=pages)
+            val song=get();val h=requireNotNull(song.continuation)
+            assertTrue(h.startsWith(RUST_ANON_CURSOR_PREFIX));assertFalse(h.contains("native-page-2"))
+            assertEquals(listOf("First","Second"),song.items.map{it.title})
+            val video=get(f=SearchFilter.VIDEO);assertNotEquals(h,video.continuation)
+            assertTrue(get(f=SearchFilter.ALBUM).items.single() is AlbumItem)
+            assertTrue(get(f=SearchFilter.ARTIST).items.single() is ArtistItem)
+            for(f in listOf(SearchFilter.COMMUNITY_PLAYLIST,SearchFilter.FEATURED_PLAYLIST))assertTrue(get(f=f).items.single() is PlaylistItem)
+            assertTrue(get(f=SearchFilter.PODCAST).items.single() is PodcastItem)
+            assertTrue(get(f=SearchFilter.EPISODE).items.single() is EpisodeItem)
+            assertEquals("PROFILE_fixture",get(f=SearchFilter.PROFILE).items.single().id)
+            assertTrue(runCatching{get(f=SearchFilter.VIDEO,c=h)}.isFailure)
+            assertTrue(runCatching{get(q="fixture-other",c=h)}.isFailure)
+            assertTrue(runCatching{get(c=h,history=true)}.isFailure)
+            tube.cookie="MOCK=unused";assertTrue(runCatching{get(c=h)}.isFailure);tube.cookie=""
+            assertTrue(runCatching{get(c=h)}.isFailure)
+            val current=requireNotNull(get().continuation);assertNotEquals(h,current)
+            val next=get(c=current);assertEquals(listOf("Second","Third"),next.items.map{it.title})
+            assertEquals(current,next.continuation) // shared ViewModel stops on the repeated handle rather than issuing the page forever.
+            assertTrue(dispatchPlayableSearchItem(next.items.last(),emptyList()){item,_->assertEquals("ccccccccccc",item.id)})
+            Settings.shared.blockedSongIds="ccccccccccc";assertEquals(listOf("Second"),get(c=current).items.map{it.title})
+            assertEquals(0,legacy)
+            get(c="legacy-only");assertEquals(1,legacy)
+            val scope=AnonymousQueryScope("fixture",SearchFilter.SONG,"1.0","en","US")
+            var clock=0L
+            val expiring=DesktopAnonymousSearch.Paged(now={clock}){_,_->response()}
+            val first=requireNotNull(expiring.page(scope,null))
+            val token=Regex("kakalist-anon-v2:[A-Za-z0-9-]+").find(first)!!.value
+            assertEquals("cursor-test",expiring.resolve(scope,token));assertNull(expiring.resolve(scope.copy(hl="fi"),token))
+            clock=java.util.concurrent.TimeUnit.MINUTES.toNanos(6);assertNull(expiring.resolve(scope,token))
+        }finally{client.close()}
+        Unit
+    }
+
+    /** Separate, explicit manual smoke: exactly one first page and at most one continuation. */
+    @Test fun liveSignedOutVideoTabAndOneNativeContinuation() = runBlocking {
+        assumeTrue("manual two-request maximum",System.getenv("KAKALIST_TEST_NATIVE_PAGE_LIVE")=="1")
+        val transport=requireNotNull(DesktopAnonymousSearch.configured(System.getenv("KAKALIST_TEST_RUST_BIN")))
+        var kotlinHttp=0
+        val client=HttpClient(MockEngine {kotlinHttp++;error("No Kotlin network in strict native smoke")}){install(ContentNegotiation){json(Json {ignoreUnknownKeys=true})}}
+        try{
+            val repo=YouTubeRepository(InnerTube(client,retryDelay={}))
+            suspend fun page(c:String?=null)=repo.searchFiltered("Beethoven Symphony No. 5",SearchFilter.VIDEO,continuation=c,recordSearchHistory=false,allowOfflineFallback=false,planner=engine(),anonymousTransport=transport)
+            val first=page();assertTrue(first.items.isNotEmpty());val cursor=requireNotNull(first.continuation)
+            assertTrue(cursor.startsWith(RUST_ANON_CURSOR_PREFIX));val second=page(cursor);assertTrue(second.items.isNotEmpty())
+            assertTrue(second.items.any{v->first.items.none{it.id==v.id}});assertEquals(0,kotlinHttp)
+            assertTrue(dispatchPlayableSearchItem(second.items.filterIsInstance<SongItem>().first(),emptyList()){_,_->})
+            println("Actual signed-out Video tab: first="+first.items.size+", second="+second.items.size+", Kotlin HTTP=0. No media fetched.")
+        }finally{client.close()}
+    }
+
     @Test fun liveNativeHttpsSearchWithoutKotlinNetworkOrCredentials() = runBlocking {
         assumeTrue("separate anonymous network smoke", System.getenv("KAKALIST_TEST_ANONYMOUS_SEARCH") == "1")
         val planner=engine()

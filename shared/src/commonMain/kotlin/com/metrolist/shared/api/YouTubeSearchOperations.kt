@@ -26,6 +26,9 @@ import com.metrolist.shared.model.SearchSummary
 import com.metrolist.shared.model.SearchSummaryPage
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
+import com.metrolist.shared.model.AnonymousPagedSearch
+import com.metrolist.shared.model.AnonymousQueryScope
+import com.metrolist.shared.model.RUST_ANON_CURSOR_PREFIX
 import com.metrolist.shared.model.AnonymousSongSearch
 import com.metrolist.shared.model.AnonymousSearchRefused
 import com.metrolist.shared.model.SearchPagePlanner
@@ -536,12 +539,24 @@ internal class YouTubeSearchOperations(
         anonymousTransport: AnonymousSongSearch? = null,
     ): SearchResultPage? =
         try {
-            val native = if (anonymousTransport != null && continuation == null && filter == SearchFilter.SONG &&
-                !recordSearchHistory && innerTube.cookie.isNullOrBlank()
-            ) {
+            val scope = AnonymousQueryScope(query, filter, YouTubeClient.WEB_REMIX.clientVersion, innerTube.locale.hl, innerTube.locale.gl)
+            val paged = anonymousTransport as? AnonymousPagedSearch
+            val canUseNative = !recordSearchHistory && innerTube.cookie.isNullOrBlank()
+            if (!canUseNative) paged?.clearSession()
+            val hasHandle = continuation?.startsWith(RUST_ANON_CURSOR_PREFIX) == true
+            // Never pass an opaque local handle to a provider, nor an unrelated/legacy cursor to Rust.
+            val ownCursor = if (hasHandle) {
+                check(canUseNative) { "Search context changed; restart the filtered search" }
+                checkNotNull(paged?.resolve(scope, requireNotNull(continuation))) { "Search page expired; restart the filtered search" }
+            } else null
+            val native = if (anonymousTransport != null && canUseNative && (continuation == null || hasHandle)) {
                 try {
-                    anonymousTransport.firstPage(query, YouTubeClient.WEB_REMIX.clientVersion, innerTube.locale.hl, innerTube.locale.gl)
-                        ?.let(::decodeYouTubeJson)?.takeIf { it["contents"] is JsonObject }
+                    val json = when {
+                        paged != null -> paged.page(scope,ownCursor)
+                        filter == SearchFilter.SONG && continuation == null -> anonymousTransport.firstPage(query, scope.version,scope.hl,scope.gl)
+                        else -> null
+                    }
+                    json?.let(::decodeYouTubeJson)?.takeIf { it[if(hasHandle)"continuationContents" else "contents"] is JsonObject }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (refused: AnonymousSearchRefused) {
@@ -552,10 +567,11 @@ internal class YouTubeSearchOperations(
             } else null
             val response =
                 native ?: if (continuation != null) {
+                    check(!hasHandle || (!recordSearchHistory && innerTube.cookie.isNullOrBlank())) { "Search context changed" }
                     innerTube
                         .search(
                             YouTubeClient.WEB_REMIX,
-                            continuation = continuation,
+                            continuation = ownCursor ?: continuation,
                             setLogin = recordSearchHistory,
                         ).also { check(it.status.isSuccess()) { "Search failed with HTTP ${it.status.value}" } }
                         .bodyLimited<JsonObject>(FEED_RESPONSE_LIMIT)

@@ -42,6 +42,10 @@ required-features = ["x11-ui"]
 name = "range_fixture"
 required-features = ["native-http"]
 
+[[example]]
+name = "search_pages_fixture"
+required-features = ["native-http"]
+
 [workspace]
 members = ["jni", "capi"]
 default-members = ["."]

@@ -169,15 +169,18 @@ jobs:
           persist-configuration-cache: 'false'
       - name: Build Rust import engine
         working-directory: rust/player
-        run: cargo build --release --locked --features native-http --bin kakalist --example range_fixture
+        run: cargo build --release --locked --features native-http --bin kakalist --example range_fixture --example search_pages_fixture
       - name: Exercise the existing application import entry point on both engines
         run: |
           export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
+          export KAKALIST_TEST_SEARCH_PAGES="$PWD/rust/player/target/release/examples/search_pages_fixture"
+          test -x "$KAKALIST_TEST_SEARCH_PAGES"
           test -x "$KAKALIST_TEST_RUST_BIN"
           ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest' \
             --tests '*DesktopRustSearchTest.providerPageToActualClickHandoff' \
             --tests '*DesktopRustSearchTest.invalidResultsAndFailuresFallBackButCancellationPropagates' \
-            --tests '*DesktopRustSearchTest.nativeTransportRulesAndFallbackAreAccountSafe'
+            --tests '*DesktopRustSearchTest.nativeTransportRulesAndFallbackAreAccountSafe' \
+            --tests '*DesktopRustSearchTest.nativeFilteredPagingIsScopedAndReachesExistingQueuePolicy'
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustPlaylistImportTest.xml"))
@@ -186,8 +189,8 @@ jobs:
               raise SystemExit("Expected one executed, passing desktop import parity test")
           paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustSearchTest.xml"))
           cases = [tc for p in paths for tc in ET.parse(p).iter("testcase")]
-          if len(cases) != 3 or any(tc.find(t) is not None for tc in cases for t in ("skipped","error","failure")):
-              raise SystemExit("Expected all three deterministic desktop search gate tests to execute and pass")
+          if len(cases) != 4 or any(tc.find(t) is not None for tc in cases for t in ("skipped","error","failure")):
+              raise SystemExit("Expected all four deterministic desktop search gate tests to execute and pass")
           PY
       - name: Ensure the system reference decoder and fixture generator are available
         run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)

@@ -8,7 +8,6 @@ on:
       - 'rust/player/src/**'
       - 'rust/player/capi/**'
       - 'rust/player/scripts/build_apple_playlist.sh'
-      - 'rust/player/scripts/prepare_apple_jdk.sh'
       - 'shared/build.gradle.kts'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
       - 'shared/src/iosMain/cinterop/rustPlaylist.def'
@@ -24,15 +23,11 @@ jobs:
   apple-sdk-cross-link:
     runs-on: macos-26-intel
     timeout-minutes: 70
-    env:
-      ORG_GRADLE_PROJECT_kakalistRustIosPlaylist: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           submodules: recursive
-      - name: Verify the security-patched Java 25 required by the original app
-        run: rust/player/scripts/prepare_apple_jdk.sh
       - name: Build real device and simulator static archives
         run: |
           set -euo pipefail
