@@ -48,6 +48,15 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         return Ok(());
     }
     #[cfg(feature = "native-http")]
+    if command == "bridge-media-range-v1" && args.len() == 1 {
+        return kakalist_player::media_range::bridge(
+            io::stdin().lock(),
+            BufWriter::new(io::stdout().lock()),
+            kakalist_player::media_range::production,
+        )
+        .map_err(|e| e.to_string());
+    }
+    #[cfg(feature = "native-http")]
     if command == "bridge-anon-search-v1" && args.len() == 1 {
         return kakalist_player::search_transport::bridge(
             io::stdin().lock(),

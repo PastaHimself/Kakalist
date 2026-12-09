@@ -10,3 +10,6 @@ pub mod wire;
 
 #[cfg(feature = "native-http")]
 pub mod search_transport;
+
+#[cfg(feature = "native-http")]
+pub mod media_range;

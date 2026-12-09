@@ -1086,3 +1086,13 @@ tasks.register("verifyDesktopJarIntegrity") {
         }
     }
 }
+
+// Focused migration gate. This does not replace desktopTest or its independent device/network gates.
+tasks.register<Test>("rustPublicMediaTest") {
+    group = "verification"
+    description = "Exercises the Rust public audio bridge against the desktop FFmpeg playback runtime."
+    val desktop = tasks.named<Test>("desktopTest").get()
+    testClassesDirs = desktop.testClassesDirs
+    classpath = desktop.classpath
+    filter { includeTestsMatching("com.metrolist.shared.playback.ffmpeg.DesktopPublicMediaTest") }
+}

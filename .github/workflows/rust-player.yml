@@ -3,6 +3,11 @@ on:
   pull_request:
     paths:
       - 'rust/player/**'
+      - 'shared/build.gradle.kts'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/ffmpeg/HttpRangeInputStream.kt'
+      - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/MusicPlayer.kt'
+      - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMedia.kt'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMediaTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
@@ -22,6 +27,11 @@ on:
     branches: [main]
     paths:
       - 'rust/player/**'
+      - 'shared/build.gradle.kts'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/ffmpeg/HttpRangeInputStream.kt'
+      - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/MusicPlayer.kt'
+      - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMedia.kt'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMediaTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
@@ -110,7 +120,7 @@ jobs:
           persist-configuration-cache: 'false'
       - name: Build Rust import engine
         working-directory: rust/player
-        run: cargo build --release --locked --features native-http --bin kakalist
+        run: cargo build --release --locked --features native-http --bin kakalist --example range_fixture
       - name: Exercise the existing application import entry point on both engines
         run: |
           export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
@@ -130,3 +140,17 @@ jobs:
           if len(cases) != 3 or any(tc.find(t) is not None for tc in cases for t in ("skipped","error","failure")):
               raise SystemExit("Expected all three deterministic desktop search gate tests to execute and pass")
           PY
+      - name: Ensure the system reference decoder and fixture generator are available
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+      - name: Verify generated audio through native ranges and the real desktop player
+        run: |
+          export KAKALIST_TEST_RANGE_FIXTURE="$PWD/rust/player/target/release/examples/range_fixture"
+          test -x "$KAKALIST_TEST_RANGE_FIXTURE"
+          ./gradlew --no-scan :shared:rustPublicMediaTest --tests '*controlledSourceFeedsRealPlayerAndProducesPcm' --tests '*refusalInvalidRangeAndCancellationStayBounded' --tests '*generatedVorbisWithIndependentFileAndBothRangeControls'
+          python3 - <<'PYXML'
+          from pathlib import Path
+          from xml.etree.ElementTree import parse
+          p, = Path("shared/build/test-results/rustPublicMediaTest").glob("TEST-*DesktopPublicMediaTest.xml")
+          suite = parse(p).getroot()
+          assert [suite.get(x) for x in ("tests","skipped","failures","errors")] == ["3","0","0","0"],suite.attrib
+          PYXML

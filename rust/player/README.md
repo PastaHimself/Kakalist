@@ -133,3 +133,32 @@ KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist" KAKALIST_TEST_
 **Dependency review (2026-12-09).** New HTTP/JSON direct crates are pinned (Ureq with rustls/web PKI roots, serde_json); all resolved versions are locked. A public OSV exact-version query over the 93 locked registry packages found one existing, GUI-only unmaintained parser advisory, [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html), via fontdue → ttf-parser. It affects the optional local-system-font GUI path, not the HTTP stack. This is not a clean whole-app security finding or a guarantee of no vulnerabilities. No advisory was suppressed.
 
 **GUI follow-up:** Replaced fontdue and ttf-parser with pinned swash 0.2.10 (skrifa/read-fonts), using only installed system fonts. The old transitive parser is absent from the complete lockfile. An exact-version OSV recheck of all 95 resulting registry packages on 2026-12-09 returned zero matches; this is a point-in-time result, not an assurance of no vulnerabilities. A rendered-mask regression and actual isolated X11 import/play/stop/close smoke guard the change.
+
+## Experimental desktop public-audio byte ranges
+
+The desktop player's **existing direct-resource branch** can delegate retrieval of an individual byte range to Rust. This starts *after* a direct media resource URL and content length have been selected. It does not resolve YouTube streams, change which songs appear, provision an account, grant rights, or replace FFmpeg/audio output.
+
+Build `cargo build --release --locked --features native-http --bin kakalist`; give the existing desktop application `KAKALIST_RUST_PUBLIC_MEDIA_BIN=/absolute/path/to/kakalist`. Unset it and restart to revert. Production supports only clean HTTPS static paths on `upload.wikimedia.org/wikipedia/commons/` and `download.blender.org/peach/`, with public IPv4 delivery. No private IP, loopback, query, credential, custom header or redirect is forwarded. No extra catalog or automatic online probe is enabled. Ordinary provider-signed URLs remain on their existing route. No audio samples are packaged.
+
+The subprocess receives only the unsigned URL and bounded start/end indices over stdin and has no inherited account environment. It validates TLS, origin and bytes (206, Content-Range, total length, finite payload), and can read a maximum of 4 MiB per invocation. Seek, current position, caches, decoding and the player session remain in the existing app. Malformed/unavailable native output falls back to the existing data path; an explicit native denial/redirect is terminal for that range (no Location follow or credential renewal). Cancellation terminates the child. Process-per-range overhead is intentional at this experimental stage, not a throughput improvement claim.
+
+### Reproduce the offline playback gates
+
+```sh
+cd rust/player
+cargo build --locked --release --features native-http --bin kakalist --example range_fixture
+cd ../..
+export KAKALIST_TEST_RANGE_FIXTURE="$PWD/rust/player/target/release/examples/range_fixture"
+./gradlew --no-scan :shared:rustPublicMediaTest \
+  --tests '*controlledSourceFeedsRealPlayerAndProducesPcm' \
+  --tests '*refusalInvalidRangeAndCancellationStayBounded' \
+  --tests '*generatedVorbisWithIndependentFileAndBothRangeControls'
+```
+
+These require a normal desktop FFmpeg/JNI environment and a system ffmpeg with the libvorbis encoder. The separate, non-installed test executable accepts one fixed fixture path on IPv4 loopback; the production executable never permits it. The test generates its own original WAV and Vorbis. WAV: byte-level seek/EOF, complete decoded PCM, and the production AudioPlayer plays to completion through a recording JavaSound sink (not physical speakers). Vorbis: file, in-memory, Kotlin HTTP range, and Rust HTTP range decoder controls plus the system FFmpeg duration. These tests make no public requests.
+
+### External compatibility is a distinct, open gate
+
+A signed-out public player probe for the [Blender Foundation's openly licensed film](https://peach.blender.org/about/) offered no playable direct audio; no profile switching, credential requests, token derivation or streaming workaround was attempted. Separately, genuine HTTPS 206 responses were obtained for [Pracchia-78's public-domain calibration tone](https://commons.wikimedia.org/wiki/File:440_Hz.ogg), but complete live app decoding was not confirmed. An unexpected duration and a subsequent rate limit remain unresolved. The strict opt-in `optionalLicensedPublicToneThroughProductionTransport` diagnostic is not part of CI, does not weaken its duration/frequency expectations, and should **not** be retried while rate limited. These qualified results are not evidence of YouTube playback, general public-host compatibility, audio on real hardware or mobile support.
+
+**Aggregate status:** On the development Linux host, the ordinary shared desktop test aggregate also runs peer-device discovery and did not pass. The unchanged fork baseline `4d4df6beedfaaef8f2ce3409e75067096d0bf560` independently reproduced `LocalDeviceServerTest.startsOnAnEphemeralPortAndReleasesIt` failing with `UnsupportedAddressTypeException`. This isolates one pre-existing host-specific failure, not all aggregate failures, and does not waive the full release gate.
