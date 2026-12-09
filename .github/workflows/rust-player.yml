@@ -73,10 +73,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+      - name: Prepare the pinned desktop FFmpeg dependency required by the app
+        uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: linux-x86_64
       - uses: ./.github/actions/prepare-ci-gradle
         with:
           cache-scope: rust-desktop-import
           cache-read-only: 'true'
+          persist-configuration-cache: 'false'
       - name: Build Rust import engine
         working-directory: rust/player
         run: cargo build --release --locked --bin kakalist
@@ -84,7 +89,7 @@ jobs:
         run: |
           export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
           test -x "$KAKALIST_TEST_RUST_BIN"
-          ./gradlew :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest'
+          ./gradlew --no-scan :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest'
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustPlaylistImportTest.xml"))

@@ -25,6 +25,15 @@ fun main(args: Array<String>) {
                 appendLine("#EXTINF:2.5,$label")
                 appendLine("déjà/音.wav")
             }
+            // Differential matrix covers empty/partial/paired/nested quotes and Unicode whitespace.
+            for (left in listOf("Song", "'Song", "'Song'", "''Song''", "“a by b”", "''", " ”Only” ", "題", "😀")) {
+                for (sep in listOf(" - ", " by ", " BY ", "\tBy\t", "\u00a0by\u00a0", " – ", " : ", " | ")) {
+                    for (right in listOf("A", "””,", "X by Y", "猫")) {
+                        appendLine("#EXTINF:3,$left$sep$right")
+                        appendLine("test.wav")
+                    }
+                }
+            }
             appendLine("#EXTINF:-1,")
             appendLine("https://youtu.be/dQw4w9WgXcQ")
             appendLine("bare-file.mp3")

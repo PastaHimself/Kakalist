@@ -233,21 +233,56 @@ fn split_label(s: &str, length: Option<usize>) -> (&str, &str) {
     if let Some(pair) = split(SEP) {
         return pair;
     }
-    // Scan ASCII "by" at whitespace boundaries without using offsets in a lowercased Unicode string.
-    for (i, _) in s.match_indices(['b', 'B']) {
-        if s.get(i..i + 2)
-            .is_some_and(|v| v.eq_ignore_ascii_case("by"))
-        {
-            let left = &s[..i];
-            let right = &s[i + 2..];
-            if left.ends_with(char::is_whitespace)
-                && right.starts_with(char::is_whitespace)
-                && !left.trim().is_empty()
-                && !right.trim().is_empty()
+    // Mirror the Kotlin/JVM regex: the quoted-title alternative wins over an
+    // earlier "by" *inside* its quotes, the bare alternative does not strip
+    // quotes, and JVM regex whitespace here is ASCII (not e.g. NBSP).
+    let space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c');
+    let opening = s.chars().next().filter(|c| matches!(c, '"' | '\'' | '“'));
+    let mut bare = None;
+    let mut quoted = None;
+    if !s.contains(['\u{85}', '\u{2028}', '\u{2029}']) {
+        for (i, _) in s.match_indices(['b', 'B']) {
+            if !s
+                .get(i..i + 2)
+                .is_some_and(|v| v.eq_ignore_ascii_case("by"))
             {
-                return (right.trim(), unquote(left));
+                continue;
+            }
+            let before = &s[..i];
+            let after = &s[i + 2..];
+            if !before.ends_with(space) || !after.starts_with(space) {
+                continue;
+            }
+            let left = before.trim_end_matches(space);
+            let artist = after.trim_start_matches(space);
+            if left.is_empty() || artist.is_empty() {
+                continue;
+            }
+            bare.get_or_insert((artist.trim(), left.trim()));
+            if let Some(first) = opening {
+                if let Some(last) = left
+                    .chars()
+                    .next_back()
+                    .filter(|c| matches!(c, '"' | '\'' | '”'))
+                {
+                    if first.len_utf8() + last.len_utf8() < left.len() {
+                        quoted = Some((
+                            artist.trim(),
+                            left[first.len_utf8()..left.len() - last.len_utf8()].trim(),
+                        ));
+                        break;
+                    }
+                }
+            } else {
+                break;
             }
         }
+    }
+    if let Some((artist, title)) = quoted
+        .or(bare)
+        .filter(|(a, t)| !a.is_empty() && !t.is_empty())
+    {
+        return (artist, title);
     }
     for sep in [" – ", " — ", " : ", " | "] {
         if let Some(pair) = split(sep) {
