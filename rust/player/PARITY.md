@@ -35,7 +35,7 @@ The baseline below is the **advertised scope**, not a claim that every original 
 | Material 3 Expressive | Original UI only; extra Rust experiment window is not Material UI parity. | Main navigation, player and accessibility semantics in a production build. |
 | Discord, Last.fm, ListenBrainz | Desktop scrobble duration eligibility and backoff optionally run in Rust. Consent, account scope, queue persistence and external writes remain Kotlin. Discord unchanged. | Real-provider delivery, reconnect and multi-platform parity; no real credentials used in migration tests. |
 | No ads | No new advertising code; not a verified provider-wide property. | Product/release review; do not turn this into work around provider restrictions. |
-| Listen Together | Original only. | Synchronization, reconnection, consent and participant controls in isolated local fixtures. |
+| Listen Together | Partial: optional desktop native conflict reconciliation for host queue occurrences, and guest seek/temporary-speed/no-op decisions. Role, room protocol, account, transport and session lifetime stay in Kotlin. | Real multi-client rooms, timing under jitter/disconnects, consent, participant controls and mobile integration. |
 | Cast, F-Cast, SONOS, DLNA | Original only. | Network device/interruption/stop handoff tests; never cast a local path silently. |
 | Backup and imports from 30+ clients / 6 services | M3U plus one v2/Room69 backup path. | Format inventory, fidelity/ownership, and failure fixtures per actual importer; no blanket "all supported". |
 | Shazam recognition | Original only. | Permission/no-permission, recording lifecycle, denial, privacy and controlled fixtures. |

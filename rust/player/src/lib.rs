@@ -26,4 +26,5 @@ pub mod transport;
 
 #[cfg(any(feature = "native-http", feature = "room-library"))]
 pub mod offline_deck;
+pub mod room_sync;
 pub mod scrobble_policy;

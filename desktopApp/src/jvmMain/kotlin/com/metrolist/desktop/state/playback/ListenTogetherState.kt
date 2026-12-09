@@ -110,6 +110,7 @@ object ListenTogetherState {
 
     val listenTogetherManager =
         ListenTogetherManager(
+            syncPolicy = com.metrolist.shared.listentogether.RustRoomSync.policy(System.getenv("KAKALIST_RUST_ROOM_SYNC_JNI_LIB")),
             callerScope = AppState.scope,
             httpClientProvider = ::httpClient,
             playback = DesktopListenTogetherPlayback(),

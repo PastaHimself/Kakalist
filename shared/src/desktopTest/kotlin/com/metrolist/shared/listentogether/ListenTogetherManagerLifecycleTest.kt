@@ -2196,7 +2196,7 @@ class ListenTogetherManagerLifecycleTest {
         }
     }
 
-    private class FakePlayback : ListenTogetherPlayback {
+    internal class FakePlayback : ListenTogetherPlayback {
         override val connected = MutableStateFlow(false)
         override val currentSong = MutableStateFlow<SongItem?>(null)
         override val playing = MutableStateFlow(false)

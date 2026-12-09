@@ -5,6 +5,10 @@ on:
       - 'rust/player/**'
       - 'shared/schemas/com.metrolist.shared.db.MusicDatabase/69.json'
       - 'shared/build.gradle.kts'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/listentogether/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/listentogether/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/listentogether/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/ListenTogetherState.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/scrobble/**'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/scrobble/**'
       - 'shared/src/desktopTest/kotlin/com/metrolist/shared/scrobble/**'
@@ -59,6 +63,10 @@ on:
     paths:
       - 'rust/player/**'
       - 'shared/build.gradle.kts'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/listentogether/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/listentogether/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/listentogether/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/ListenTogetherState.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/scrobble/**'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/scrobble/**'
       - 'shared/src/desktopTest/kotlin/com/metrolist/shared/scrobble/**'
@@ -279,6 +287,9 @@ jobs:
           p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustScrobbleJourneyTest.xml")
           root=E.parse(p).getroot()
           assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
+          p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustRoomJourneyTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["2","0","0","0"],root.attrib
           p,=pathlib.Path("shared/build/test-results/rustBundledQueueTest").glob("TEST-*RustBundledQueueTest.xml")
           root=E.parse(p).getroot()
           assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib

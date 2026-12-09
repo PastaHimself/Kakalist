@@ -161,3 +161,45 @@ pub extern "system" fn Java_com_metrolist_shared_scrobble_RustScrobbleNative_ret
 ) -> i64 {
     kakalist_player::scrobble_policy::retry(now, attempt, retry_after, jitter_ms).unwrap_or(-1)
 }
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_metrolist_shared_listentogether_RustRoomSync_driftV1(
+    _: JNIEnv,
+    _: JClass,
+    current: i64,
+    target: i64,
+    flags: i32,
+) -> i64 {
+    if !(0..=3).contains(&flags) {
+        return -1;
+    }
+    kakalist_player::room_sync::drift(current, target, flags & 1 != 0, flags & 2 != 0).unwrap_or(-1)
+}
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_metrolist_shared_listentogether_RustRoomSync_queueV1<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    p: i32,
+    l: i32,
+    data: jni::objects::JIntArray<'a>,
+) -> jni::sys::jintArray {
+    catch_unwind(AssertUnwindSafe(|| {
+        let n = usize::try_from(env.get_array_length(&data).ok()?).ok()?;
+        let p = usize::try_from(p).ok()?;
+        let l = usize::try_from(l).ok()?;
+        if n > 3000 || p > 1000 || l > 1000 || p + l > n {
+            return None;
+        }
+        let mut a = vec![0; n];
+        env.get_int_array_region(&data, 0, &mut a).ok()?;
+        let out = kakalist_player::room_sync::reconcile(&a[..p], &a[p..p + l], &a[p + l..])?;
+        let result = env.new_int_array(out.len() as i32).ok()?;
+        env.set_int_array_region(&result, 0, &out).ok()?;
+        Some(result.into_raw())
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(ptr::null_mut())
+}
