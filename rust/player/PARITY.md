@@ -39,7 +39,7 @@ The baseline below is the **advertised scope**, not a claim that every original 
 | Cast, F-Cast, SONOS, DLNA | Original only. | Network device/interruption/stop handoff tests; never cast a local path silently. |
 | Backup and imports from 30+ clients / 6 services | M3U plus one v2/Room69 backup path. | Format inventory, fidelity/ownership, and failure fixtures per actual importer; no blanket "all supported". |
 | Shazam recognition | Original only. | Permission/no-permission, recording lifecycle, denial, privacy and controlled fixtures. |
-| Lyrics translation and romanization | Original only. | Timed sync, Unicode, offline and provider error behavior. |
+| Lyrics translation and romanization | Translation and romanization remain original-only. The desktop local-file path now imports bounded line-synced UTF-8 LRC with Rust and uses original timing/display state during playback. | Online sync, word timing, translations, romanization, mobile display and accessibility. |
 | 15+ languages | Legacy translations remain. Experimental controls are English. | Translatable strings and layout, RTL/long-label/accessibility gates on the new surface. |
 | Android and desktop video | Original only. | Decoded video/audio sync, transport and foreground/background lifecycle; audio fixtures are insufficient. |
 | AI/explicit/SFW filters | Some existing blocklist behavior preserved through search/browse. | All filter modes through queue changes, autoplay, private/public sources and recovery. |

@@ -171,6 +171,18 @@ open class DesktopLyricsState internal constructor(
         customArtist: String? = null,
         cacheOnly: Boolean = false,
     ) {
+        if (song.isLocal && song.id.startsWith("local_rust_deck_")) {
+            // These user-selected offline files must never send a title or lyric to an online provider.
+            clearLyrics()
+            val lines = com.metrolist.desktop.ui.screens.OfflineDeckFiles.lyrics(song.id)
+            currentLyricsSongId = song.id
+            currentLyricsEntries = lines
+            if (lines.isNotEmpty()) {
+                currentLyrics = lines.joinToString("\n") { it.text }
+                currentLyricsProvider = "Local LRC"
+            }
+            return
+        }
         val defaultArtist = song.artists.joinToString { it.name }
         val resolvedTitle = customTitle?.takeIf { it.isNotBlank() } ?: song.title
         val resolvedArtist = customArtist?.trim() ?: defaultArtist

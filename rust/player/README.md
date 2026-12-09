@@ -414,3 +414,8 @@ Library callback, selected duplicate occurrence, pause/seek/resume/stop and
 non-silent samples from that sink's monitor. No personal sound device, account
 or credential is required. The fixture declines external playback reporting.
 See `scripts/smoke_desktop_session.sh` and the draft desktop workflow for reproduction.
+
+### Explicit offline timed lyrics (desktop experiment)
+In **Library → Local playlists (Rust)**, open the imported local playlist, select a track, then **Attach lyrics (.lrc)**. Choose a UTF-8 line-synced LRC. Play the track and open the original Lyrics drawer. The attachment applies to that local file, including repeated occurrences, for this session only. No song title, local lyric or filename is sent by the local lyrics lookup; nothing fetches neighboring files automatically. At most 16 attachments are retained. A malformed replacement is rejected without replacing the old lyrics.
+
+Supports minute/second stamps with optional 1–3 decimal digits, repeated stamps and one signed millisecond offset. Input and expanded lyric bytes are capped at 64 KiB and 1,024 lines. This is not a translation, romanization, word-synchronized karaoke, mobile implementation, or full parity with online lyrics. The isolated desktop playback smoke selects a generated local LRC, uses the original Lyrics state and active-line selector after seeking, and measures real PCM at the private virtual sink. It does not snapshot or visually validate the drawer.

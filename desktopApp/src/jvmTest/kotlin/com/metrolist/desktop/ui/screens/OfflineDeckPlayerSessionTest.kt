@@ -1,5 +1,6 @@
 package com.metrolist.desktop.ui.screens
 
+import com.metrolist.desktop.state.playback.LyricsState
 import com.metrolist.desktop.di.composeStateModule
 import com.metrolist.desktop.state.playback.PlayerState
 import com.metrolist.shared.settings.Settings
@@ -43,7 +44,8 @@ class OfflineDeckPlayerSessionTest {
         Settings.replaceSharedForTest(Settings(PropertiesSettings(Properties())))
         startKoin{modules(coreModule,sharedModule,composeStateModule)}
         val deck=OfflineDeck(CatalogEngine(requireNotNull(System.getenv("KAKALIST_TEST_DECK_BIN")),profile.toString()))
-        val ui=edt{OfflineDeckWindow(null,deck,{source}).also{it.show()}}
+        val timed = Files.writeString(media.resolve("chosen.lrc"),"[00:00.00]Fixture intro\n[00:03.50]Second fixture line\n")
+        val ui=edt{OfflineDeckWindow(null,deck,{source},chooseLyrics={timed}).also{it.show()}}
         try{
             // Same default callback as the Library button. Never substitute the playback or audio renderer.
             PlayerState.player.setExternalReportingEnabled(false)
@@ -53,11 +55,18 @@ class OfflineDeckPlayerSessionTest {
             edt{ui.tracks.selectedIndex=2;ui.start.doClick()}
             await("normal desktop dispatch"){PlayerState.currentTrack?.title=="Again"}
             await("audible media clock"){PlayerState.player.isPlaying.value && PlayerState.player.currentPosition.value>1900}
+            edt{ui.attachLyrics.doClick()};await("explicit local LRC imported"){LyricsState.currentLyricsProvider=="Local LRC"}
+            assertEquals(listOf(0L,3500L),LyricsState.currentLyricsEntries.map{it.time})
             val q=PlayerState.queue.state.value
             assertEquals(2,q.currentIndex);assertEquals(listOf("One","Two","Again"),q.entries.map{it.song.title})
             assertEquals(q.entries[0].song.id,q.entries[2].song.id);assertNotEquals(q.entries[0].key,q.entries[2].key)
             edt{PlayerState.pause()};await("pause"){!PlayerState.player.isPlaying.value}
             edt{PlayerState.seekToPosition(4000)};await("seek"){PlayerState.player.currentPlaybackPositionMs() in 3500..5000}
+            edt { if(!com.metrolist.desktop.state.app.UiState.showLyricsDrawer)LyricsState.toggleLyricsDrawer() }
+            assertTrue(com.metrolist.desktop.state.app.UiState.showLyricsDrawer)
+            val entries=LyricsState.currentLyricsEntries
+            val displayed=com.metrolist.shared.api.lyrics.LyricsUtils.findCurrentLineIndex(entries,PlayerState.player.currentPlaybackPositionMs())
+            assertEquals("Second fixture line",entries[displayed].text)
             edt{PlayerState.play()};await("resume"){PlayerState.player.isPlaying.value && PlayerState.player.currentPlaybackPositionMs()>4100}
             edt{PlayerState.stop()};await("stop"){!PlayerState.player.isPlaying.value}
             println("KAKALIST_PLAYER_SESSION_OK: default dispatch, occurrence 3 of 3, play/pause/seek/resume/stop")

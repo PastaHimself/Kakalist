@@ -32,6 +32,8 @@ fn audio_signature(p: &Path) -> bool {
         _ => false,
     }
 }
+#[path = "offline_lrc.rs"]
+mod offline_lrc;
 pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
     let root =
         PathBuf::from(std::env::var_os("KAKALIST_LIBRARY_DIR").ok_or("no specific profile")?);
@@ -51,6 +53,7 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
     }
     let value = q["value"].as_str().ok_or("invalid value")?;
     let result = match q["op"].as_str() {
+        Some("lyrics") => json!({"v":1,"rows":offline_lrc::read(Path::new(value))?}),
         Some("list") if value.is_empty() => {
             let index = lib.list()?;
             if index.entries.len() > LIMIT {
