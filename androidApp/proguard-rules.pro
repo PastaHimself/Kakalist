@@ -24,3 +24,6 @@
 -keepclassmembers class rikka.shizuku.Shizuku {
     private static rikka.shizuku.ShizukuRemoteProcess newProcess(java.lang.String[], java.lang.String[], java.lang.String);
 }
+
+# Stable private JNI entry point for the optional byte-array playlist parser.
+-keep class com.metrolist.shared.playlistimport.RustPlaylistNative { native <methods>; }

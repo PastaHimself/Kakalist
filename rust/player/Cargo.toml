@@ -37,3 +37,8 @@ required-features = ["x11-ui"]
 [[example]]
 name = "range_fixture"
 required-features = ["native-http"]
+
+[workspace]
+members = ["jni"]
+default-members = ["."]
+resolver = "2"

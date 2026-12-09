@@ -6,7 +6,8 @@ import com.metrolist.shared.playlistimport.ImportErrorKey
 import com.metrolist.shared.playlistimport.ImportException
 import com.metrolist.shared.playlistimport.ImportedPlaylistData
 import com.metrolist.shared.playlistimport.PlaylistImportManager
-import com.metrolist.shared.playlistimport.UniversalPlaylistParser
+import com.metrolist.android.BuildConfig
+import com.metrolist.shared.playlistimport.RustPlaylistNative
 import com.metrolist.shared.playlistimport.readPlaylistText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +31,7 @@ suspend fun readPlaylistFile(
             val text =
                 context.contentResolver.openInputStream(uri)?.use(::readPlaylistText)
                     ?: throw ImportException(ImportErrorKey.FileReadFailed)
-            val data = UniversalPlaylistParser.prepareFile(text, fileName, title, source)
+            val data = RustPlaylistNative.prepare(text, fileName, title, source, BuildConfig.RUST_PLAYLIST_JNI)
             if (containsAndroidInaccessibleReference(data.tracks)) {
                 throw ImportException(ImportErrorKey.UnsupportedPlaylistEntries)
             }

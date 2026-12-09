@@ -1,0 +1,75 @@
+name: Rust Android playlist integration
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rust-android-playlist.yml'
+      - 'rust/player/**'
+      - 'androidApp/build.gradle.kts'
+      - 'androidApp/proguard-rules.pro'
+      - 'androidApp/src/main/kotlin/com/metrolist/android/playlistimport/**'
+      - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playlistimport/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/**'
+permissions:
+  contents: read
+concurrency:
+  group: rust-android-playlist-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  android-emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify pre-accepted SDK tooling and install pinned Android packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$ANDROID_HOME/licenses/android-sdk-license" || { echo "Android SDK terms must already be accepted on this runner"; exit 1; }
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" 'platforms;android-37.2' 'ndk;30.0.16248370' 'cmake;4.1.2' 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
+          test -x "$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+      - name: Build JNI for both supported Android ABIs
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_android_jni.sh "$RUNNER_TEMP/kakalist-jni"
+      - name: Build unsigned-for-release debug application and test APK
+        run: |
+          ./gradlew --no-scan :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest \
+            -PkakalistRustPlaylistJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          python3 - <<'PYAPK'
+          import pathlib,zipfile
+          apks=list(pathlib.Path("androidApp/build/outputs/apk/debug").rglob("*.apk"))
+          files={n for p in apks for n in zipfile.ZipFile(p).namelist()}
+          for abi in ("arm64-v8a","x86_64"):
+              assert "lib/"+abi+"/libkakalist_playlist_jni.so" in files,(abi,apks)
+          PYAPK
+      - name: Verify ContentResolver and policy on a disposable x86_64 emulator
+        timeout-minutes: 17
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          test -e /dev/kvm || { echo "No hardware-accelerated emulator on this runner"; exit 1; }
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          printf 'no\n' | avdmanager create avd -n kakalist-jni-test -k 'system-images;android-35;google_apis;x86_64'
+          emulator -avd kakalist-jni-test -port 5580 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim >"$RUNNER_TEMP/kakalist-emulator.log" 2>&1 &
+          pid=$!
+          trap 'adb -s emulator-5580 emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
+          export ANDROID_SERIAL=emulator-5580
+          timeout 5m adb wait-for-device
+          timeout 4m bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          ./gradlew --no-scan :androidApp:connectedDebugAndroidTest \
+            -PkakalistRustPlaylistJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni" \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.metrolist.android.playlistimport.RustPlaylistAndroidTest
+          python3 - <<'PYTEST'
+          import pathlib,xml.etree.ElementTree as E
+          cases=[c for p in pathlib.Path("androidApp/build/outputs/androidTest-results").rglob("*.xml") for c in E.parse(p).iter("testcase") if c.get("classname","").endswith("RustPlaylistAndroidTest")]
+          assert len(cases)==1 and not any(cases[0].find(x) is not None for x in ("skipped","error","failure")),cases
+          PYTEST

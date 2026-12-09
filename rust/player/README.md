@@ -162,3 +162,24 @@ These require a normal desktop FFmpeg/JNI environment and a system ffmpeg with t
 A signed-out public player probe for the [Blender Foundation's openly licensed film](https://peach.blender.org/about/) offered no playable direct audio; no profile switching, credential requests, token derivation or streaming workaround was attempted. Separately, genuine HTTPS 206 responses were obtained for [Pracchia-78's public-domain calibration tone](https://commons.wikimedia.org/wiki/File:440_Hz.ogg), but complete live app decoding was not confirmed. An unexpected duration and a subsequent rate limit remain unresolved. The strict opt-in `optionalLicensedPublicToneThroughProductionTransport` diagnostic is not part of CI, does not weaken its duration/frequency expectations, and should **not** be retried while rate limited. These qualified results are not evidence of YouTube playback, general public-host compatibility, audio on real hardware or mobile support.
 
 **Aggregate status:** On the development Linux host, the ordinary shared desktop test aggregate also runs peer-device discovery and did not pass. The unchanged fork baseline `4d4df6beedfaaef8f2ce3409e75067096d0bf560` independently reproduced `LocalDeviceServerTest.startsOnAnEphemeralPortAndReleasesIt` failing with `UnsupportedAddressTypeException`. This isolates one pre-existing host-specific failure, not all aggregate failures, and does not waive the full release gate.
+
+## JNI: bounded in-process playlist parsing (desktop JVM / Android opt-in)
+
+The optional `kakalist-playlist-jni` library reuses the same Rust M3U parser and v1 record encoding. Its one JNI entry accepts a JVM-managed byte array (at most 4 MiB before Rust copies it) and returns a JVM-managed byte array (at most 8 MiB with a bounded writer). It exposes no native handles, allocations to free, file operations or network. JVM input and reply are copied rather than pinned during parsing. Rust panics are contained and errors become exceptions, not process exits. Kotlin handles unavailable/rejected/malformed native output by using the existing parser. The Rust core still forbids unsafe code: the small JNI crate uses safe typed JNI APIs and a scoped lint allowance for the exported name, not an unchecked JNI buffer. The Kotlin adapter keeps the current record validation, app reference resolution, destination, and Android content-provider/file restrictions.
+
+**Desktop:** from this directory, run `cargo build --release --locked -p kakalist-playlist-jni`. Point `KAKALIST_RUST_PLAYLIST_JNI_LIB` at the absolute platform dynamic library, not the `kakalist` executable. Launch the ordinary desktop import UI. If both JNI and the subprocess are configured, JNI is preferred for eligible inputs; if JNI rejects a small or large file the Kotlin reader handles it. Unset JNI to return to the previous default or explicitly selected subprocess engine. No native library is auto-discovered in playlist folders, network paths or the current directory.
+
+**Android:** no dynamic download, user-supplied URI library load or force-enable setting. The default app remains Kotlin. On a Linux/macOS build host with Android SDK 37.2, NDK 30.0.16248370, CMake 4.1.2 and a Rust toolchain, run from the repository root:
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+# The destination must not exist; the script refuses to overwrite it.
+rust/player/scripts/build_android_jni.sh "$PWD/build/kakalist-jni"
+./gradlew --no-scan :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest \
+  -PkakalistRustPlaylistJni=true "-PkakalistRustJniLibDir=$PWD/build/kakalist-jni"
+```
+
+The opt-in build packages locally built arm64-v8a and x86_64 libraries. Its instrumentation case sends an original UTF‑16 playlist through the existing ContentResolver import with no personal storage or account; it checks an inaccessible file reference is still rejected. The independent hosted Android gate checks APK contents and runs that test on a disposable x86_64 emulator. Source wiring or a Linux JNI test alone do **not** show that Android works. The development VPS has no Android SDK or emulator and its attempted app build stopped at SDK discovery. Check the Android workflow on the exact PR head for build/device status. No physical phone, iOS bridge, Android audio or background playback is claimed.
+
+The desktop JUnit parity gate requires a non-null *native* parse (no unnoticed fallback), then compares real picker output against Kotlin for UTF-8, UTF-8 BOM, UTF-16LE/BE with BOM, emoji, non-Latin labels, duplicate entries, bounds, non-M3U and missing-library behavior. The `jni` dependency is pinned to 0.21.1; a point-in-time exact-version OSV query for all 117 locked registry packages matched no published advisories. This is not a security guarantee.
