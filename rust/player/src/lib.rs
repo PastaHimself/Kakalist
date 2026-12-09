@@ -15,3 +15,4 @@ pub mod search_transport;
 pub mod media_range;
 
 pub mod bounded_playlist;
+pub mod queue_edit;

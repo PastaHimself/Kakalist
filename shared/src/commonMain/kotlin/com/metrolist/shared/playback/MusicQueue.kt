@@ -20,7 +20,9 @@ data class MusicQueueState(
     val hasQueueContinuation: Boolean = false,
 )
 
-class MusicQueue {
+class MusicQueue internal constructor(private val editPlanner: QueueEditPlanner?) {
+    constructor() : this(null)
+
     private class Entry(
         val key: Long,
         var song: SongItem,
@@ -256,19 +258,21 @@ class MusicQueue {
         if (from !in displayedEntries.indices || to !in displayedEntries.indices) return
         if (from == to && updatedItem == null) return
         val current = displayedEntries.getOrNull(_currentIndex.value)
+        val plan = editPlanner?.checkedPlan(1, displayedEntries.size, _currentIndex.value, intArrayOf(from,to), displayedEntries.size)
         val moved = displayedEntries[from]
         if (updatedItem != null) moved.song = updatedItem
-        displayedEntries = displayedEntries.toMutableList().apply { add(to, removeAt(from)) }
+        displayedEntries = plan?.order?.map(displayedEntries::get) ?: displayedEntries.toMutableList().apply { add(to, removeAt(from)) }
         if (!isShuffled) originalEntries = displayedEntries
-        publishItems(displayedEntries.indexOf(current))
+        publishItems(plan?.selected ?: displayedEntries.indexOf(current))
     }
 
     fun reorder(order: List<Int>) {
         if (order.size != displayedEntries.size || order.toSet() != displayedEntries.indices.toSet()) return
         val current = displayedEntries.getOrNull(_currentIndex.value)
-        displayedEntries = order.map(displayedEntries::get)
+        val plan = editPlanner?.checkedPlan(2, displayedEntries.size, _currentIndex.value, order.toIntArray(), displayedEntries.size)
+        displayedEntries = plan?.order?.map(displayedEntries::get) ?: order.map(displayedEntries::get)
         if (!isShuffled) originalEntries = displayedEntries
-        publishItems(displayedEntries.indexOf(current))
+        publishItems(plan?.selected ?: displayedEntries.indexOf(current))
     }
 
     fun updateItems(updates: Map<Int, SongItem>) {
@@ -303,10 +307,13 @@ class MusicQueue {
                 val entry = displayedEntries[index]
                 IndexedQueueItem(originalIndices.getValue(entry), entry.song)
             }
-        displayedEntries = displayedEntries.filterNot { it in removedEntries }
-        originalEntries = originalEntries.filterNot { it in removedEntries }
         val removedIndexSet = validIndices.toHashSet()
-        val currentIndex =
+        val plan = editPlanner?.checkedPlan(3, displayedEntries.size, previousCurrentIndex,
+            intArrayOf(if (advanceCurrentToSuccessor) 1 else 0, successorIndex ?: -1) + validIndices.toIntArray(),
+            displayedEntries.size - validIndices.size, removedIndexSet)
+        displayedEntries = plan?.order?.map(displayedEntries::get) ?: displayedEntries.filterNot { it in removedEntries }
+        originalEntries = originalEntries.filterNot { it in removedEntries }
+        val currentIndex = plan?.selected ?:
             if (advanceCurrentToSuccessor && previousCurrentIndex in removedIndexSet) {
                 successorEntry?.let(displayedEntries::indexOf) ?: -1
             } else {

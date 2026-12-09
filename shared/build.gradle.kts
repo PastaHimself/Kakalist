@@ -1126,3 +1126,12 @@ tasks.register<Test>("rustPublicMediaTest") {
         includeTestsMatching("com.metrolist.shared.playlistimport.NativePlaylistFrameTest")
     }
 }
+
+// Isolates JNI differential checks without replacing the full desktop verification suite.
+tasks.register<Test>("rustQueueParityTest") {
+    group = "verification"
+    val desktop = tasks.named<Test>("desktopTest").get()
+    testClassesDirs = desktop.testClassesDirs
+    classpath = desktop.classpath
+    filter { includeTestsMatching("com.metrolist.shared.playback.RustQueueParityTest") }
+}

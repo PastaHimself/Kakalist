@@ -67,6 +67,7 @@ import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.playback.DESKTOP_PRELOAD_MIN_POSITION_MS
 import com.metrolist.shared.playback.MusicPlayer
 import com.metrolist.shared.playback.MusicQueue
+import com.metrolist.shared.playback.RustQueueNative
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.playback.PLAYBACK_FORWARD_PRE_CACHE_COUNT
 import com.metrolist.shared.playback.PLAYBACK_PRE_CACHE_DELAY_MS
@@ -796,7 +797,7 @@ object PlayerState {
             playbackCacheCapture = SongCacheManager::capturePlayback,
             playbackCompleteStream = SongCacheManager::openCapturedPlayback,
         )
-    val queue = MusicQueue()
+    val queue = RustQueueNative.create(System.getenv("KAKALIST_RUST_QUEUE_JNI_LIB"))
     internal val playbackConnected = MutableStateFlow(true)
     internal val desiredPlayback = MutableStateFlow(false)
     private val localQueueRemovalPlaybackIntents = mutableListOf<Pair<WeakReference<QueueRemoval>, Boolean>>()

@@ -5,6 +5,11 @@ on:
       - 'rust/player/**'
       - 'shared/build.gradle.kts'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/MusicQueue.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/QueueEditPlanner.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/RustQueueNative.kt'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/RustQueueParityTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/PlayerState.kt'
       - 'shared/src/commonTest/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrameTest.kt'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/RustPlaylistNative.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/DesktopRustJniTest.kt'
@@ -179,6 +184,17 @@ jobs:
           s = parse(p).getroot()
           assert [s.get(x) for x in ("tests","skipped","failures","errors")] == ["1","0","0","0"],s.attrib
           PYXML
+      - name: Differential actual queue test with the built JNI library
+        run: |
+          export KAKALIST_TEST_PLAYLIST_JNI="$PWD/rust/player/target/release/libkakalist_playlist_jni.so"
+          test -s "$KAKALIST_TEST_PLAYLIST_JNI"
+          ./gradlew --no-scan :shared:rustQueueParityTest
+          python3 - <<'PYQUEUE'
+          import pathlib,xml.etree.ElementTree as E
+          p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustQueueParityTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
+          PYQUEUE
       - name: Run the foreign C ownership and bounds consumer on Linux
         run: |
           cargo build --manifest-path rust/player/Cargo.toml --locked --release -p kakalist-playlist-c

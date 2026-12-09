@@ -30,6 +30,20 @@ object RustPlaylistNative {
         loaded = key
     }
 
+    internal fun loadForQueue(path: String): Boolean =
+        try {
+            load(path)
+            true
+        } catch (_: Unavailable) {
+            false
+        } catch (_: IOException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: LinkageError) {
+            false
+        }
+
     /**
      * Returns null for native absence, rejection/limits or malformed wire; caller retains Kotlin
      * policy and fallback.

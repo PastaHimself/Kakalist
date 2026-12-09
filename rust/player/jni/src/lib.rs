@@ -51,6 +51,34 @@ pub extern "system" fn Java_com_metrolist_shared_playlistimport_RustPlaylistNati
         }
     }
 }
+// Borrowed occurrence positions only. Never accepts media IDs, metadata, paths, account data or handles.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_metrolist_shared_playback_RustQueueNative_planV1<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    op: i32,
+    n: i32,
+    selected: i32,
+    input: jni::objects::JIntArray<'local>,
+) -> jni::sys::jintArray {
+    catch_unwind(AssertUnwindSafe(|| {
+        let length = usize::try_from(env.get_array_length(&input).ok()?).ok()?;
+        if length > kakalist_player::queue_edit::MAX + 2 {
+            return None;
+        }
+        let mut args = vec![0; length];
+        env.get_int_array_region(&input, 0, &mut args).ok()?;
+        let result = kakalist_player::queue_edit::plan(op, n, selected, &args)?;
+        let reply = env.new_int_array(result.len() as i32).ok()?;
+        env.set_int_array_region(&reply, 0, &result).ok()?;
+        Some(reply.into_raw())
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(ptr::null_mut())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
