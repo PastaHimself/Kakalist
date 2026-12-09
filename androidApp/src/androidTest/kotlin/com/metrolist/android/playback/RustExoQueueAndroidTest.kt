@@ -3,6 +3,7 @@ package com.metrolist.android.playback
 import androidx.test.platform.app.InstrumentationRegistry
 import com.metrolist.android.BuildConfig
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.playback.MusicQueue
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -39,10 +40,20 @@ class RustExoQueueAndroidTest {
                     )
                     assertEquals(1, player.queueState.value.currentIndex)
                     player.restoreQueueItems(removed)
-                    assertEquals(
-                        listOf(keys[2], keys[0], keys[1]),
-                        player.queueState.value.entries.map { it.key },
-                    )
+                    // The unchanged Kotlin queue creates a NEW occurrence for an undone removal;
+                    // the two surviving duplicate occurrences and active selection must NOT change.
+                    val reference =
+                        MusicQueue().apply {
+                            setQueue(listOf(same, same, last), 1)
+                            move(1, 0)
+                            reorder(listOf(2, 1, 0))
+                            restore(requireNotNull(removeAt(setOf(0))))
+                        }
+                    assertEquals(reference.state.value, player.queueState.value)
+                    val restoredKeys = player.queueState.value.entries.map { it.key }
+                    assertNotEquals(keys[2], restoredKeys.first())
+                    assertEquals(listOf(keys[0], keys[1]), restoredKeys.drop(1))
+                    assertEquals(keys[1], restoredKeys[player.queueState.value.currentIndex])
                     assertEquals(2, player.queueState.value.currentIndex)
                     assertEquals(same, player.currentSong.value)
                     assertEquals(3, nativePlans)
