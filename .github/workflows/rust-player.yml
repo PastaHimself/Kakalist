@@ -5,6 +5,8 @@ on:
       - 'rust/player/**'
       - 'shared/schemas/com.metrolist.shared.db.MusicDatabase/69.json'
       - 'shared/build.gradle.kts'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/cast/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/cast/**'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/listentogether/**'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/listentogether/**'
       - 'shared/src/desktopTest/kotlin/com/metrolist/shared/listentogether/**'
@@ -63,6 +65,8 @@ on:
     paths:
       - 'rust/player/**'
       - 'shared/build.gradle.kts'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/cast/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/cast/**'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/listentogether/**'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/listentogether/**'
       - 'shared/src/desktopTest/kotlin/com/metrolist/shared/listentogether/**'
@@ -290,10 +294,16 @@ jobs:
           p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustRoomJourneyTest.xml")
           root=E.parse(p).getroot()
           assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["2","0","0","0"],root.attrib
+          p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustFcastJourneyTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
           p,=pathlib.Path("shared/build/test-results/rustBundledQueueTest").glob("TEST-*RustBundledQueueTest.xml")
           root=E.parse(p).getroot()
           assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
           PYQUEUE
+          export KAKALIST_TEST_CLASSPATH="$RUNNER_TEMP/fcast-classpath"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" -I rust/player/scripts/fcast_classpath.gradle --no-scan --no-configuration-cache :shared:writeFcastTestClasspath
+          rust/player/scripts/smoke_fcast_lan.sh
       - name: Run the foreign C ownership and bounds consumer on Linux
         run: |
           cargo build --manifest-path rust/player/Cargo.toml --locked --release -p kakalist-playlist-c

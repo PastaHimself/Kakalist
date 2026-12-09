@@ -65,7 +65,9 @@ class JvmCastManager(
     private val settings: Settings = Settings.shared,
     private val streamPort: Int = 57643,
     private val streamRequestTimeoutMs: Long = 15_000L,
+    fcastLibraryPath:String? = null,
 ) {
+    private val fcastPolicy=RustFcast.policy(fcastLibraryPath)
     private var mdnsDiscovery: MdnsCastDiscovery? = null
     private val devicesById = linkedMapOf<String, CastDevice>()
     private val devicesLock = Any()
@@ -195,7 +197,7 @@ class JvmCastManager(
                         stage = "create_session"
                         val nextSession: CastSession =
                             when (device.protocol) {
-                                CastProtocol.FCAST -> FcastSession(scope, receiverAddress, device.port, appVersion)
+                                CastProtocol.FCAST -> FcastSession(scope, receiverAddress, device.port, appVersion,fcastPolicy)
                                 CastProtocol.GOOGLE_CAST -> GoogleCastSession(scope, receiverAddress, device.port)
                                 CastProtocol.DLNA, CastProtocol.SONOS -> DlnaSession(scope, requireNotNull(device.endpoint))
                             }

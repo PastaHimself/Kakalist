@@ -24,6 +24,7 @@ pub mod playlist_edit;
 pub mod room_library;
 pub mod transport;
 
+pub mod fcast;
 #[cfg(any(feature = "native-http", feature = "room-library"))]
 pub mod offline_deck;
 pub mod room_sync;

@@ -440,6 +440,7 @@ object PlayerState {
     private val castNetworkAddresses = ::systemCastNetworkAddresses
     val castManager =
         JvmCastManager(
+            fcastLibraryPath = System.getenv("KAKALIST_RUST_FCAST_JNI_LIB"),
             scope = scope,
             discoveryFactory = { JmDnsCastDiscovery(castNetworkAddresses) },
             localAddresses = castNetworkAddresses,

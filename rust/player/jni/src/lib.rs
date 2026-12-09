@@ -203,3 +203,26 @@ pub extern "system" fn Java_com_metrolist_shared_listentogether_RustRoomSync_que
     .flatten()
     .unwrap_or(ptr::null_mut())
 }
+
+/// Input contains only numeric frame sizes, control flags and playback timings. MIN means unavailable.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_metrolist_shared_cast_RustFcast_numericV1(
+    _: JNIEnv,
+    _: JClass,
+    op: i32,
+    value: i32,
+    a: i64,
+    b: i64,
+    c: i64,
+    d: i64,
+) -> i64 {
+    let result = match op {
+        1 => kakalist_player::fcast::header(value),
+        2 => kakalist_player::fcast::size(value),
+        3 | 4 => kakalist_player::fcast::command(op - 2, value),
+        5 => kakalist_player::fcast::status(value, a, b, c, d),
+        _ => None,
+    };
+    result.map(i64::from).unwrap_or(i64::MIN)
+}

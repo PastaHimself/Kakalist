@@ -551,7 +551,9 @@ class CastProtocolTest {
     }
 
     @Test
-    fun fcastV3EndEventsRespectReplacementStopAndReplaySeek() =
+    fun fcastV3EndEventsRespectReplacementStopAndReplaySeek() = fcastTcpReceiverScenario(null)
+
+    internal fun fcastTcpReceiverScenario(policy:FcastNumeric?) =
         runBlocking {
             fun readPacket(input: InputStream): Pair<Int, String> {
                 val header = input.readNBytes(4)
@@ -647,7 +649,7 @@ class CastProtocolTest {
                         replayAsserted.await()
                     }
                 }
-            val session = FcastSession(this, address, server.localPort, "test")
+            val session = FcastSession(this, address, server.localPort, "test",policy)
             val media =
                 CastMedia(
                     SongItem("id", "Title", null, emptyList(), null),

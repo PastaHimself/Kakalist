@@ -71,6 +71,7 @@ internal class FcastSession(
     private val address: InetAddress,
     private val port: Int,
     private val appVersion: String,
+    private val native:FcastNumeric? = null,
 ) : CastSession {
     private val json = Json { ignoreUnknownKeys = true }
     private val socket = Socket()
@@ -179,7 +180,7 @@ internal class FcastSession(
             synchronized(writeLock) {
                 val stoppedMedia =
                     synchronized(mediaStateLock) {
-                        loadedMedia?.takeIf { stopRequested || _state.value.hasEnded }?.also {
+                        loadedMedia?.takeIf { (native?.evaluate(3,(if(stopRequested)1 else 0) or (if(_state.value.hasEnded)2 else 0) or 4,0,0,0,0)?.let{it==2}) ?: (stopRequested || _state.value.hasEnded) }?.also {
                             awaitingCurrentMediaUpdate = true
                             awaitingMediaStartPositionMs = replayPositionMs
                             _state.value =
@@ -211,7 +212,7 @@ internal class FcastSession(
             synchronized(writeLock) {
                 val stopped =
                     synchronized(mediaStateLock) {
-                        (stopRequested || _state.value.hasEnded).also { stopped ->
+                        ((native?.evaluate(4,(if(stopRequested)1 else 0) or (if(_state.value.hasEnded)2 else 0),0,0,0,0)?.let{it==4}) ?: (stopRequested || _state.value.hasEnded)).also { stopped ->
                             if (stopped) {
                                 replayPositionMs = positionMs
                                 _state.value = _state.value.copy(positionMs = positionMs)
@@ -277,7 +278,7 @@ internal class FcastSession(
                 val sizeBytes = input.readUpTo(4)
                 if (sizeBytes.isEmpty()) break
                 if (sizeBytes.size != 4) throw EOFException("Receiver closed during packet header")
-                val size = ByteBuffer.wrap(sizeBytes).order(ByteOrder.LITTLE_ENDIAN).int
+                val size = native?.evaluate(2,ByteBuffer.wrap(sizeBytes).int,0,0,0,0) ?: ByteBuffer.wrap(sizeBytes).order(ByteOrder.LITTLE_ENDIAN).int
                 require(size in 1..MAX_PACKET_SIZE)
                 val opcode = input.read()
                 if (opcode < 0) throw EOFException("Receiver closed before packet opcode")
@@ -332,29 +333,16 @@ internal class FcastSession(
                             ?.doubleOrNull
                             ?.times(1000.0)
                             ?.toLong() ?: current.durationMs
-                    val hasEnded =
-                        current.hasEnded ||
-                            castPlaybackEndedNearDuration(
-                                current.isPlaying,
-                                playbackState == PLAYBACK_STATE_IDLE,
-                                positionMs,
-                                durationMs,
-                            )
-                    if (hasEnded && !current.hasEnded) replayPositionMs = 0L
-                    // shortcut: FCast sends no media ID; replace this heuristic if the protocol adds one.
-                    if (
-                        !isCurrentFcastPlaybackUpdate(
-                            awaitingCurrentMediaUpdate,
-                            hasEnded,
-                            current.durationMs,
-                            durationMs,
-                            awaitingMediaStartPositionMs,
-                            positionMs,
-                            reportedPositionMs != null,
-                        )
-                    ) {
-                        return
-                    }
+                    val flags=(if(current.isPlaying)1 else 0) or (if(playbackState==PLAYBACK_STATE_IDLE)2 else 0) or
+                        (if(current.hasEnded)4 else 0) or (if(awaitingCurrentMediaUpdate)8 else 0) or (if(reportedPositionMs!=null)16 else 0)
+                    val decision=native?.evaluate(5,flags,current.durationMs,durationMs,awaitingMediaStartPositionMs,positionMs)
+                    val hasEnded=decision?.let{it and 2!=0} ?: (current.hasEnded ||
+                        castPlaybackEndedNearDuration(current.isPlaying,playbackState==PLAYBACK_STATE_IDLE,positionMs,durationMs))
+                    if(decision?.let{it and 4!=0} ?: (hasEnded && !current.hasEnded)) replayPositionMs=0L
+                    // FCast does not identify each playback update; retain the original replacement heuristic.
+                    val accept=decision?.let{it and 1!=0} ?: isCurrentFcastPlaybackUpdate(awaitingCurrentMediaUpdate,hasEnded,
+                        current.durationMs,durationMs,awaitingMediaStartPositionMs,positionMs,reportedPositionMs!=null)
+                    if(!accept)return
                     awaitingCurrentMediaUpdate = false
                     _state.value =
                         current.copy(
@@ -418,13 +406,9 @@ internal class FcastSession(
         val bytes = body?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
         require(bytes.size + 1 <= MAX_PACKET_SIZE)
         synchronized(writeLock) {
-            output.write(
-                ByteBuffer
-                    .allocate(4)
-                    .order(ByteOrder.LITTLE_ENDIAN)
-                    .putInt(bytes.size + 1)
-                    .array(),
-            )
+            val header=native?.evaluate(1,bytes.size,0,0,0,0)
+            output.write(if(header!=null)ByteBuffer.allocate(4).putInt(header).array()
+                else ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(bytes.size+1).array())
             output.write(opcode)
             output.write(bytes)
             output.flush()
