@@ -6,6 +6,10 @@ on:
       - 'rust/player/**'
       - 'androidApp/build.gradle.kts'
       - 'androidApp/proguard-rules.pro'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/RustQueueNative.kt'
+      - 'androidApp/src/main/kotlin/com/metrolist/android/playback/ExoPlaybackPlayer.kt'
+      - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playback/RustExoQueueAndroidTest.kt'
       - 'androidApp/src/main/kotlin/com/metrolist/android/playlistimport/**'
       - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playlistimport/**'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/**'
@@ -42,8 +46,17 @@ jobs:
           RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_android_jni.sh "$RUNNER_TEMP/kakalist-jni"
       - name: Build unsigned-for-release debug application and test APK
         run: |
-          ./gradlew --no-scan :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest \
-            -PkakalistRustPlaylistJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          set -euo pipefail
+          build() {
+            ./gradlew --no-scan --max-workers=2 :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest \
+              -PkakalistRustPlaylistJni=true -PkakalistRustQueueJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          }
+          if ! build 2>&1 | tee "$RUNNER_TEMP/kakalist-build.log"; then
+            # One fresh retry of the observed Gradle plugin resolution outage, never a failed build/test.
+            grep -Fq "could not resolve plugin artifact 'org.gradle.toolchains.foojay-resolver-convention:" "$RUNNER_TEMP/kakalist-build.log" || exit 1
+            sleep 12
+            build
+          fi
           python3 - <<'PYAPK'
           import pathlib,zipfile
           apks=list(pathlib.Path("androidApp/build/outputs/apk/debug").rglob("*.apk"))
@@ -112,7 +125,7 @@ jobs:
           adb install -t "${test_apks[0]}"
           component=$(adb shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrumentation:\([^ ]*\).* (target=com\.metrolist\.music\.debug)$/\1/p')
           test -n "$component"
-          adb shell am instrument -w -r -e class com.metrolist.android.playlistimport.RustPlaylistAndroidTest "$component" | tee "$RUNNER_TEMP/test-result.txt"
-          grep -q 'OK (1 test)' "$RUNNER_TEMP/test-result.txt"
+          adb shell am instrument -w -r -e class com.metrolist.android.playlistimport.RustPlaylistAndroidTest,com.metrolist.android.playback.RustExoQueueAndroidTest "$component" | tee "$RUNNER_TEMP/test-result.txt"
+          grep -q 'OK (2 tests)' "$RUNNER_TEMP/test-result.txt"
           grep -q 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/test-result.txt"
           ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -(2|3|4)' "$RUNNER_TEMP/test-result.txt"

@@ -9,6 +9,7 @@ on:
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/QueueEditPlanner.kt'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/RustQueueNative.kt'
       - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/RustQueueParityTest.kt'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/RustBundledQueueTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/PlayerState.kt'
       - 'shared/src/commonTest/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrameTest.kt'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/RustPlaylistNative.kt'
@@ -188,10 +189,13 @@ jobs:
         run: |
           export KAKALIST_TEST_PLAYLIST_JNI="$PWD/rust/player/target/release/libkakalist_playlist_jni.so"
           test -s "$KAKALIST_TEST_PLAYLIST_JNI"
-          ./gradlew --no-scan :shared:rustQueueParityTest
+          ./gradlew --no-scan :shared:rustQueueParityTest :shared:rustBundledQueueTest
           python3 - <<'PYQUEUE'
           import pathlib,xml.etree.ElementTree as E
           p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustQueueParityTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
+          p,=pathlib.Path("shared/build/test-results/rustBundledQueueTest").glob("TEST-*RustBundledQueueTest.xml")
           root=E.parse(p).getroot()
           assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
           PYQUEUE

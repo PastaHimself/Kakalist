@@ -18,7 +18,9 @@ for entry in 'aarch64-linux-android arm64-v8a AARCH64_LINUX_ANDROID' 'x86_64-lin
     env "CARGO_TARGET_${key}_LINKER=$linker" cargo build --manifest-path "$root/Cargo.toml" --locked --release -p kakalist-playlist-jni --target "$triple"
     mkdir -p "$tmp/$abi"
     cp "$CARGO_TARGET_DIR/$triple/release/libkakalist_playlist_jni.so" "$tmp/$abi/"
-    "$tools/llvm-readelf" --dyn-syms --wide "$tmp/$abi/libkakalist_playlist_jni.so" | grep 'Java_com_metrolist_shared_playlistimport_RustPlaylistNative_parseV1' >/dev/null
+    symbols=$("$tools/llvm-readelf" --dyn-syms --wide "$tmp/$abi/libkakalist_playlist_jni.so")
+    grep -F 'Java_com_metrolist_shared_playlistimport_RustPlaylistNative_parseV1' <<<"$symbols" >/dev/null
+    grep -F 'Java_com_metrolist_shared_playback_RustQueueNative_planV1' <<<"$symbols" >/dev/null
 done
 mkdir -p "$(dirname "$out")"
 mkdir "$out"

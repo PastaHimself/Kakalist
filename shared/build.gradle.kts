@@ -1135,3 +1135,17 @@ tasks.register<Test>("rustQueueParityTest") {
     classpath = desktop.classpath
     filter { includeTestsMatching("com.metrolist.shared.playback.RustQueueParityTest") }
 }
+
+// Uses an isolated test JVM because the real runtime deliberately refuses switching loaded JNI libraries.
+tasks.register<Test>("rustBundledQueueTest") {
+    group = "verification"
+    val desktop = tasks.named<Test>("desktopTest").get()
+    testClassesDirs = desktop.testClassesDirs
+    classpath = desktop.classpath
+    filter { includeTestsMatching("com.metrolist.shared.playback.RustBundledQueueTest") }
+    providers.environmentVariable("KAKALIST_TEST_PLAYLIST_JNI").orNull?.let { library ->
+        require(file(library).isFile)
+        systemProperty("java.library.path", file(library).parentFile.absolutePath)
+        systemProperty("kakalist.test.bundled.jni", "true")
+    }
+}

@@ -30,7 +30,7 @@ object RustPlaylistNative {
         loaded = key
     }
 
-    internal fun loadForQueue(path: String): Boolean =
+    internal fun loadForQueue(path: String?): Boolean =
         try {
             load(path)
             true

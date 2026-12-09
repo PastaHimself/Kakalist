@@ -27,3 +27,6 @@
 
 # Stable private JNI entry point for the optional byte-array playlist parser.
 -keep class com.metrolist.shared.playlistimport.RustPlaylistNative { native <methods>; }
+
+# Versioned Rust occurrence planner, invoked through JNI only in opt-in builds.
+-keep class com.metrolist.shared.playback.RustQueueNative { native <methods>; }

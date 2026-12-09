@@ -61,6 +61,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isLive
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.playback.MusicQueue
+import com.metrolist.shared.playback.RustQueueNative
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.playback.PlaybackFailure
 import com.metrolist.shared.playback.PlaybackFailureCategory
@@ -375,6 +376,8 @@ class ExoPlaybackPlayer(
     private val isVideoTransitionPending: () -> Boolean = { false },
     private val isCasting: () -> Boolean = { false },
     private val sabrPlaybackCache: SabrPlaybackCache = SabrPlaybackCache(),
+    // Optional diagnostics for successful in-process plans; production installs no observer.
+    onNativeQueueEdit: (() -> Unit)? = null,
 ) : AndroidPlaybackPlayer {
     private val context = context.applicationContext
     private val powerManager = this.context.getSystemService(PowerManager::class.java)
@@ -382,7 +385,7 @@ class ExoPlaybackPlayer(
     private val playbackReporters = linkedSetOf<YouTubePlaybackReporter>()
     private var playbackReporter =
         YouTubePlaybackReporter.create(scope, GlobalYouTubeRepository.instance).also(playbackReporters::add)
-    private val queue = MusicQueue()
+    private val queue = if (BuildConfig.RUST_QUEUE_JNI) RustQueueNative.createBundled(onNativeQueueEdit) else MusicQueue()
     private val playbackAudioAttributes =
         AudioAttributes
             .Builder()
