@@ -41,6 +41,11 @@ import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+internal interface ScrobblePolicy {
+    fun threshold(duration:Long,minimum:Int,fraction:Float,cap:Int):Long?
+    fun retry(now:Long,attempt:Int,retryAfter:Long?,seed:Int):Long?
+}
+
 class ScrobbleManager internal constructor(
     private val scope: CoroutineScope,
     private val clock: () -> Long,
@@ -50,12 +55,16 @@ class ScrobbleManager internal constructor(
     private val nowPlayingOverride: (suspend (ScrobbleAccount, SongItem) -> Result<Unit>)? = null,
     private val monotonicClock: () -> Long = clock,
     private val persistenceDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val policy: ScrobblePolicy? = null,
 ) {
-    constructor(scope: CoroutineScope) : this(
+    constructor(scope: CoroutineScope) : this(scope,null)
+
+    internal constructor(scope: CoroutineScope, policy:ScrobblePolicy?) : this(
         scope,
         ::getCurrentTimeMillis,
         true,
         monotonicClock = { monotonicOrigin.elapsedNow().inWholeMilliseconds },
+        policy = policy,
     )
 
     var minSongDuration: Int by Settings.shared::lastFmMinDuration
@@ -334,9 +343,10 @@ class ScrobbleManager internal constructor(
         if (totalPlayedMs >= thresholdMs) scrobbleSong(song)
     }
 
-    private fun scrobbleThresholdMs(song: SongItem): Long? {
+    internal fun scrobbleThresholdMs(song: SongItem): Long? {
         if (song.isLive) return null
         val duration = song.duration?.takeIf { it > 0L && it >= minSongDuration } ?: return null
+        policy?.threshold(duration,minSongDuration,scrobbleDelayPercent,scrobbleDelaySeconds)?.let { return it }
         return min(
             (duration * 1000 * scrobbleDelayPercent).toLong(),
             scrobbleDelaySeconds * 1000L,
@@ -597,7 +607,7 @@ class ScrobbleManager internal constructor(
         }
     }
 
-    private suspend fun retryPendingScrobbles() =
+    internal suspend fun retryPendingScrobbles() =
         withContext(persistenceDispatcher) {
             submissionMutex.withLock {
                 if (!reportingEnabled || !PlaybackNetworkStateStore.current.connected || currentAccounts().isEmpty()) return@withLock
@@ -696,15 +706,17 @@ class ScrobbleManager internal constructor(
 
     private fun markLastFmSessionExpired(account: ScrobbleAccount) = ScrobbleSessions.markLastFmSessionExpired(account)
 
-    private fun nextAttemptAt(
+    internal fun nextAttemptAt(
         attempt: Int,
         retryAfterMs: Long?,
         seed: Int,
     ): Long {
+        val now = clock()
+        policy?.retry(now,attempt,retryAfterMs,seed)?.let { return it }
         val exponent = (attempt - 1).coerceIn(0, 10)
         val backoff = (BASE_RETRY_MS * (1L shl exponent)).coerceAtMost(MAX_RETRY_MS)
         val jitter = (seed.toLong().and(0x7fffffffL) % 10_000L)
-        return clock() + maxOf(backoff + jitter, retryAfterMs ?: 0L)
+        return now + maxOf(backoff + jitter, retryAfterMs ?: 0L)
     }
 
     fun onPlayerStateChanged(

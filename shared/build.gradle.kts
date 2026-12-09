@@ -1133,7 +1133,7 @@ tasks.register<Test>("rustQueueParityTest") {
     val desktop = tasks.named<Test>("desktopTest").get()
     testClassesDirs = desktop.testClassesDirs
     classpath = desktop.classpath
-    filter { includeTestsMatching("com.metrolist.shared.playback.RustQueueParityTest") }
+    filter { includeTestsMatching("com.metrolist.shared.playback.RustQueueParityTest"); includeTestsMatching("com.metrolist.shared.scrobble.RustScrobbleJourneyTest") }
 }
 
 // Uses an isolated test JVM because the real runtime deliberately refuses switching loaded JNI libraries.

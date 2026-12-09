@@ -135,3 +135,29 @@ mod tests {
             .any(|b| b == "🎵 - 曲".as_bytes()));
     }
 }
+
+// Numeric decisions only. -1 requests the existing platform policy.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_metrolist_shared_scrobble_RustScrobbleNative_thresholdV1(
+    _: JNIEnv,
+    _: JClass,
+    duration: i64,
+    minimum: i32,
+    fraction: f32,
+    cap: i32,
+) -> i64 {
+    kakalist_player::scrobble_policy::threshold(duration, minimum, fraction, cap).unwrap_or(-1)
+}
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_metrolist_shared_scrobble_RustScrobbleNative_retryV1(
+    _: JNIEnv,
+    _: JClass,
+    now: i64,
+    attempt: i32,
+    retry_after: i64,
+    jitter_ms: i32,
+) -> i64 {
+    kakalist_player::scrobble_policy::retry(now, attempt, retry_after, jitter_ms).unwrap_or(-1)
+}

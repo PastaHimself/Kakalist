@@ -33,7 +33,7 @@ The baseline below is the **advertised scope**, not a claim that every original 
 | YouTube Music signed out / signed in | Partial anonymous search; controlled audio only. | Full authorized provider playback, account changes, failure recovery and local queue continuity. Mock credentials cannot prove this. |
 | Android 7+, iOS 15+, Windows 10+, macOS 15+, Linux | Linux desktop paths demonstrated; two Android 35 device tests passed. | Lowest-supported Android/iOS; signed-out real app lifecycle; ARM simulator; native app packaging and smoke on minimum Windows/macOS and Linux. |
 | Material 3 Expressive | Original UI only; extra Rust experiment window is not Material UI parity. | Main navigation, player and accessibility semantics in a production build. |
-| Discord, Last.fm, ListenBrainz | Original only. | Explicit opt-in, redaction, offline/retry, no unexpected external sends. |
+| Discord, Last.fm, ListenBrainz | Desktop scrobble duration eligibility and backoff optionally run in Rust. Consent, account scope, queue persistence and external writes remain Kotlin. Discord unchanged. | Real-provider delivery, reconnect and multi-platform parity; no real credentials used in migration tests. |
 | No ads | No new advertising code; not a verified provider-wide property. | Product/release review; do not turn this into work around provider restrictions. |
 | Listen Together | Original only. | Synchronization, reconnection, consent and participant controls in isolated local fixtures. |
 | Cast, F-Cast, SONOS, DLNA | Original only. | Network device/interruption/stop handoff tests; never cast a local path silently. |

@@ -97,7 +97,6 @@ import com.metrolist.shared.playback.shouldPlayAfterSongChange
 import com.metrolist.shared.playback.shouldSkipAfterPlaybackFailure
 import com.metrolist.shared.playback.songsShareAlbum
 import com.metrolist.shared.playback.sponsorblock.observeSponsorBlockSkipping
-import com.metrolist.shared.scrobble.ScrobbleManager
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
@@ -1329,7 +1328,7 @@ object PlayerState {
             library.showAddToPlaylistSong = value
         }
 
-    internal val scrobbleManager = ScrobbleManager(scope)
+    internal val scrobbleManager = com.metrolist.shared.scrobble.RustScrobbleNative.manager(scope,System.getenv("KAKALIST_RUST_SCROBBLE_JNI_LIB"))
 
     internal fun updateCurrentTrack(
         newTrack: SongItem?,

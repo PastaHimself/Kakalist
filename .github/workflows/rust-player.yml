@@ -5,6 +5,10 @@ on:
       - 'rust/player/**'
       - 'shared/schemas/com.metrolist.shared.db.MusicDatabase/69.json'
       - 'shared/build.gradle.kts'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/scrobble/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/scrobble/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/scrobble/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/LyricsState.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/MusicQueue.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/QueueEditPlanner.kt'
@@ -55,6 +59,10 @@ on:
     paths:
       - 'rust/player/**'
       - 'shared/build.gradle.kts'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/scrobble/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/scrobble/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/scrobble/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/LyricsState.kt'
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
       - 'shared/src/commonTest/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrameTest.kt'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/RustPlaylistNative.kt'
@@ -266,6 +274,9 @@ jobs:
           python3 - <<'PYQUEUE'
           import pathlib,xml.etree.ElementTree as E
           p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustQueueParityTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
+          p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustScrobbleJourneyTest.xml")
           root=E.parse(p).getroot()
           assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
           p,=pathlib.Path("shared/build/test-results/rustBundledQueueTest").glob("TEST-*RustBundledQueueTest.xml")
