@@ -49,20 +49,5 @@ jobs:
             xcrun lipo "$RUNNER_TEMP/consumer-$arch" -verify_arch arm64
             xcrun vtool -show-build "$RUNNER_TEMP/consumer-$arch"
           done
-      - name: Prepare the verified official Gradle plugin for Gradle and Xcode subprocesses
-        run: |
-          set -euo pipefail
-          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay"
-          mkdir -p "$RUNNER_TEMP/kakalist-gradle/init.d"
-          cp "$RUNNER_TEMP/kakalist-foojay/plugin.init.gradle" "$RUNNER_TEMP/kakalist-gradle/init.d/"
-          echo "GRADLE_USER_HOME=$RUNNER_TEMP/kakalist-gradle" >> "$GITHUB_ENV"
-          echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
-      - name: Cross-build the original iOS simulator application without signing
-        run: |
-          set -euo pipefail
-          # The inherited Xcode script calls gradlew without --no-scan.
-          env -u CI xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/kakalist-cross-app" build
-          app=$(find "$RUNNER_TEMP/kakalist-cross-app/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
-          test -n "$app"; exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
-          xcrun lipo "$app/$exe" -verify_arch arm64
-          # This is an SDK link/build, not ARM runtime evidence; the ARM simulator gate remains required.
+      # Kotlin/Native does not support macos-x86_64. The complete original app build,
+      # simulator launch and actual native tests remain required in rust-ios-playlist.yml on ARM.

@@ -124,8 +124,9 @@ jobs:
           # Run exclusively on this fresh emulator with no service/provider network or user accounts.
           adb shell svc wifi disable
           adb shell svc data disable
-          adb shell settings put global airplane_mode_on 1
-          adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true
+          # Use the emulator connectivity service: Android prohibits direct AIRPLANE_MODE broadcasts.
+          adb shell cmd connectivity airplane-mode enable
+          test "$(adb shell cmd connectivity airplane-mode | tr -d '\r')" = enabled
           test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
           adb shell am instrument -w -r -e syntheticPlayback 1 -e class com.metrolist.android.playlistimport.RustPlaylistAndroidTest,com.metrolist.android.playback.RustExoQueueAndroidTest,com.metrolist.android.playback.RustLocalMediaSessionAndroidTest "$component" | tee "$RUNNER_TEMP/test-result.txt"
           grep -q 'OK (3 tests)' "$RUNNER_TEMP/test-result.txt"
