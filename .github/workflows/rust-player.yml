@@ -3,11 +3,21 @@ on:
   pull_request:
     paths:
       - 'rust/player/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/playlistimport/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/settings/BackupRestoreSettings.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/M3uRecords.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/UniversalPlaylistParser.kt'
       - '.github/workflows/rust-player.yml'
   push:
     branches: [main]
     paths:
       - 'rust/player/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/playlistimport/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/settings/BackupRestoreSettings.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/M3uRecords.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/UniversalPlaylistParser.kt'
       - '.github/workflows/rust-player.yml'
   workflow_dispatch:
 
@@ -46,3 +56,38 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb xauth xdotool fontconfig fonts-dejavu-core
           cargo +1.85.1 build --locked --features x11-ui --bin kakalist-ui
           xvfb-run -a python3 scripts/smoke_x11.py ./target/debug/kakalist-ui
+
+      - name: Use JDK 25 for the desktop bridge
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Compare native output with the Kotlin reference on a real JVM
+        run: scripts/smoke_jvm.sh ./target/release/kakalist
+
+  desktop-import-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: rust-desktop-import
+          cache-read-only: 'true'
+      - name: Build Rust import engine
+        working-directory: rust/player
+        run: cargo build --release --locked --bin kakalist
+      - name: Exercise the existing application import entry point on both engines
+        run: |
+          export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
+          test -x "$KAKALIST_TEST_RUST_BIN"
+          ./gradlew :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest'
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustPlaylistImportTest.xml"))
+          cases = [tc for p in paths for tc in ET.parse(p).iter("testcase") if tc.attrib.get("name","").startswith("bothEnginesFeed")]
+          if len(cases) != 1 or any(cases[0].find(tag) is not None for tag in ("skipped","error","failure")):
+              raise SystemExit("Expected one executed, passing desktop import parity test")
+          PY

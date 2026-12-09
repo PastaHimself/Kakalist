@@ -47,6 +47,14 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         println!("{HELP}");
         return Ok(());
     }
+    if command == "bridge-m3u-v1" && args.len() == 2 {
+        let list = Playlist::open(Path::new(&args[1])).map_err(|e| e.to_string())?;
+        return kakalist_player::wire::write_playlist(
+            &mut BufWriter::new(io::stdout().lock()),
+            &list,
+        )
+        .map_err(|e| e.to_string());
+    }
     if command == "library" {
         use kakalist_player::library::Library;
         let lib = Library::open_default().map_err(|e| e.to_string())?;

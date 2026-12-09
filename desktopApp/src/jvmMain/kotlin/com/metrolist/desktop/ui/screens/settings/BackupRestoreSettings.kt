@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.metrolist.desktop.playlistimport.prepareDesktopPlaylistFile
 import com.metrolist.desktop.backup.DesktopAutomaticBackupScheduler
 import com.metrolist.desktop.backup.DesktopBackupRestoreManager
 import com.metrolist.desktop.spotifyimport.DesktopAmazonMusicImportFlow
@@ -165,9 +166,7 @@ import com.metrolist.shared.playlistimport.ImportedPlaylistData
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.playlistimport.UnifiedPlaylistImporter
-import com.metrolist.shared.playlistimport.UniversalPlaylistParser
 import com.metrolist.shared.playlistimport.importErrorMessage
-import com.metrolist.shared.playlistimport.readPlaylistText
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.ui.components.AlertDialog
@@ -738,14 +737,11 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
                                         val file = selected ?: return@onSuccess
                                         scope.launch(Dispatchers.Default) {
                                             runCatching {
-                                                val content = withContext(Dispatchers.IO) { file.inputStream().use(::readPlaylistText) }
-                                                UniversalPlaylistParser.prepareFile(
-                                                    content,
-                                                    file.name,
-                                                    file.nameWithoutExtension,
-                                                    getString(Res.string.import_provider_file),
-                                                ) { reference ->
-                                                    validatedLocalMediaUrl(reference, file.parentFile?.toPath())
+                                                val importSource = getString(Res.string.import_provider_file)
+                                                withContext(Dispatchers.IO) {
+                                                    prepareDesktopPlaylistFile(file, importSource) { reference ->
+                                                        validatedLocalMediaUrl(reference, file.parentFile?.toPath())
+                                                    }
                                                 }
                                             }.onSuccess { data ->
                                                 if (data.csv == null && data.tracks.isEmpty()) {

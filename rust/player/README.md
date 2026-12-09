@@ -78,3 +78,18 @@ The test uses an isolated virtual display, dummy audio, and a temporary private 
 | Distribution | Optional native CLI and Linux X11 desktop window; unchanged existing Gradle and Xcode targets | Desktop audio/packaging and Android/iOS adapters, end-to-end builds and playback on supported devices |
 
 A desktop frontend can call `Playlist::read` and `play_queue`; the parser does not depend on FFmpeg or the UI. Replace the `AudioOutput` adapter for other hosts rather than invoking FFplay on a phone. For Android/iOS, add a versioned FFI surface to exchange owned track metadata and dispatch playback to the platform media session. Do not wire an experimental adapter into the existing app until import fixtures, persistence recovery and playback lifecycle tests pass on that target.
+
+## Opt into Rust parsing in the existing desktop application
+
+Build the **CLI**, not the X11 utility: `cargo build --release --locked --bin kakalist` in this directory. Set `KAKALIST_RUST_PLAYLIST_BIN` to the absolute path of this executable in the environment of the existing desktop app, then launch the desktop app normally. In Settings → backup/restore → import a file, choose an M3U or M3U8. The existing file picker, destination picker, Kotlin YouTube-id parsing, local-media checks, and database workflow remain in place; Rust reads only the selected M3U and returns its ordered references and optional display labels. The opt-in does **not** copy a playlist into the separate Rust library. Unset the variable and restart to revert. Other file formats always follow the Kotlin path. A missing or incompatible configured binary raises the existing import error, never a partial import or silent fallback. Only configure a **trusted executable** you built; it runs with your account's privileges.
+
+**Versioned interface.** `kakalist bridge-m3u-v1 FILE` produces an 8-byte marker (hex `4b 4b 4d 33 55 01 0d 0a`), then a big-endian u32 record count. Each record contains a u32 byte length and UTF-8 reference, a one-byte label flag (0 = missing, 1 = present), followed if present by two length-prefixed UTF-8 strings, artist then title. Kotlin rejects malformed lengths, invalid UTF-8, protocol/version mismatch, unreasonable counts and trailing data. A failed process/timeout discards all decoded records. No playback, data store or remote lookup is part of this contract. The same framing is usable by future in-process Android/iOS adapters; **no mobile bridge or mobile build is claimed**. The compatibility corpus is finite, not proof of universal equivalence (e.g. Rust rejects embedded NUL references).
+
+Real JVM/reference-parser smoke (JDK 25, from this directory):
+
+```sh
+cargo build --release --locked --bin kakalist
+scripts/smoke_jvm.sh ./target/release/kakalist
+```
+
+Optional `KOTLINC=/absolute/path/to/kotlinc` uses an installed compiler instead of the repository Gradle distribution's Kotlin compiler. For the complete desktop application import test, set `KAKALIST_TEST_RUST_BIN` to the absolute binary path and run `./gradlew :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest'` at the repository root with the normal application build prerequisites.

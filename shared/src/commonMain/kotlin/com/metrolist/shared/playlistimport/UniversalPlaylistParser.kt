@@ -8,10 +8,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-internal const val M3U_LITERAL_TITLE_COMMENT = "#METROLIST:TITLE-ONLY"
-internal const val M3U_ARTIST_LENGTH_COMMENT_PREFIX = "#METROLIST:ARTIST-LENGTH:"
-internal const val M3U_ARTIST_TITLE_SEPARATOR = " - "
-
 object UniversalPlaylistParser {
     private val json =
         Json {
@@ -194,58 +190,27 @@ object UniversalPlaylistParser {
         resolveLocalReference: (String) -> String?,
     ): List<PlaylistImportManager.CsvTrack> {
         val results = mutableListOf<PlaylistImportManager.CsvTrack>()
-        var pendingInfo: Pair<String, String>? = null
-        var literalNextLabel = false
-        var nextArtistLength: Int? = null
-        for (line in text.lineSequence()) {
-            // Artist length belongs to the immediately following EXTINF, not later tracks.
-            val artistLength = nextArtistLength
-            nextArtistLength = null
-            val trimmed = line.trim()
-            if (trimmed.isBlank()) continue
-            if (trimmed.startsWith("#EXTINF:", ignoreCase = true)) {
-                pendingInfo =
-                    trimmed
-                        .substringAfter(',')
-                        .trim()
-                        .takeIf { ',' in trimmed && it.isNotBlank() }
-                        ?.let { label ->
-                            if (literalNextLabel) "" to label else splitM3uDisplayLabel(label, artistLength)
-                        }
-                literalNextLabel = false
-                continue
-            }
-            if (trimmed.startsWith(M3U_ARTIST_LENGTH_COMMENT_PREFIX)) {
-                nextArtistLength = trimmed.removePrefix(M3U_ARTIST_LENGTH_COMMENT_PREFIX).toIntOrNull()
-                continue
-            }
-            if (trimmed == M3U_LITERAL_TITLE_COMMENT) {
-                literalNextLabel = true
-                continue
-            }
-            if (trimmed.startsWith("#")) continue
-
-            val videoId = extractVideoId(trimmed)
-            val directReference = if (videoId == null) resolveDirectReference(trimmed, resolveLocalReference) else null
-            val fallbackTitle = referenceTitle(trimmed)
-            val suppliedInfo = pendingInfo
-            val (artist, title) = suppliedInfo ?: ("" to fallbackTitle)
-            pendingInfo = null
-            literalNextLabel = false
-            if (title.isNotBlank() || videoId != null || directReference != null) {
-                results +=
-                    PlaylistImportManager.CsvTrack(
-                        title,
-                        artist,
-                        videoId,
-                        directReference?.first,
-                        directReference?.second == true,
-                        customTitle = suppliedInfo?.second?.takeIf(String::isNotBlank),
-                    )
-            }
+        M3uRecords.forEach(text) { reference, label ->
+            fromM3uRecord(reference, label, resolveLocalReference)?.let(results::add)
             if (results.size > PlaylistImportManager.MAX_PLAYLIST_TRACKS) throw ImportException(ImportErrorKey.TooManyTracks)
         }
         return results
+    }
+
+    /** Retain the same provider identification, path validation and custom-title policy for all M3U parsers. */
+    fun fromM3uRecord(
+        reference: String,
+        suppliedInfo: Pair<String, String>?,
+        resolveLocalReference: (String) -> String?,
+    ): PlaylistImportManager.CsvTrack? {
+        val videoId = extractVideoId(reference)
+        val directReference = if (videoId == null) resolveDirectReference(reference, resolveLocalReference) else null
+        val (artist, title) = suppliedInfo ?: ("" to referenceTitle(reference))
+        if (title.isBlank() && videoId == null && directReference == null) return null
+        return PlaylistImportManager.CsvTrack(
+            title, artist, videoId, directReference?.first, directReference?.second == true,
+            customTitle = suppliedInfo?.second?.takeIf(String::isNotBlank),
+        )
     }
 
     private fun parseDelimited(
@@ -323,46 +288,10 @@ object UniversalPlaylistParser {
             .ifBlank { value }
     }
 
-    internal fun splitM3uDisplayLabel(
-        label: String,
-        artistLength: Int? = null,
-    ): Pair<String, String> {
-        val separator = M3U_ARTIST_TITLE_SEPARATOR
-        if (artistLength != null && artistLength in 1 until label.length - separator.length &&
-            label.startsWith(separator, startIndex = artistLength)
-        ) {
-            return label.substring(0, artistLength).trim() to label.substring(artistLength + separator.length).trim()
-        }
-        return splitArtistAndTitleOn(label, separator) ?: splitArtistAndTitle(label)
-    }
+    internal fun splitM3uDisplayLabel(label: String, artistLength: Int? = null): Pair<String, String> =
+        M3uRecords.splitM3uDisplayLabel(label, artistLength)
 
-    internal fun splitArtistAndTitle(line: String): Pair<String, String> {
-        val trimmed = line.trim()
-        val byMatch = Regex("""^(?:["'“](.+?)["'”]|(.+?))\s+by\s+(.+)$""", RegexOption.IGNORE_CASE).find(trimmed)
-        if (byMatch != null) {
-            val title = (byMatch.groups[1]?.value ?: byMatch.groups[2]?.value).orEmpty().trim()
-            val artist =
-                byMatch.groups[3]
-                    ?.value
-                    .orEmpty()
-                    .trim()
-            if (title.isNotBlank() && artist.isNotBlank()) return artist to title
-        }
-        for (separator in listOf(" - ", " – ", " — ", " : ", " | ")) {
-            splitArtistAndTitleOn(trimmed, separator)?.let { return it }
-        }
-        return "" to trimmed.trim('"', '\'', '“', '”')
-    }
-
-    private fun splitArtistAndTitleOn(
-        line: String,
-        separator: String,
-    ): Pair<String, String>? {
-        val index = line.indexOf(separator)
-        if (index <= 0 || index + separator.length >= line.length) return null
-        return line.substring(0, index).trim().trim('"', '\'', '“', '”') to
-            line.substring(index + separator.length).trim().trim('"', '\'', '“', '”')
-    }
+    internal fun splitArtistAndTitle(line: String): Pair<String, String> = M3uRecords.splitArtistAndTitle(line)
 
     internal fun extractVideoId(input: String): String? {
         if (input.isBlank()) return null

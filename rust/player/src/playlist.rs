@@ -28,6 +28,9 @@ impl Track {
     pub fn artist(&self) -> &str {
         &self.artist
     }
+    pub fn has_label(&self) -> bool {
+        self.has_label
+    }
     pub fn duration_label(&self) -> Option<&str> {
         self.duration_label.as_deref()
     }
