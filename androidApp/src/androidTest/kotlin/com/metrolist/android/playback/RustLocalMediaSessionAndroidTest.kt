@@ -1,0 +1,186 @@
+package com.metrolist.android.playback
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.net.Uri
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import androidx.test.platform.app.InstrumentationRegistry
+import com.metrolist.android.BuildConfig
+import com.metrolist.shared.model.SongItem
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/** Exercises the installed debug MusicService and Media3 controller, not a local Player fake. */
+class RustLocalMediaSessionAndroidTest {
+    private val inst
+        get() = InstrumentationRegistry.getInstrumentation()
+
+    private fun <T> main(fn: () -> T): T {
+        val t = FutureTask<T> { fn() }
+        inst.runOnMainSync(t)
+        return t.get()
+    }
+
+    private fun until(label: String, test: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + 12_000
+        while (!main(test)) {
+            if (SystemClock.elapsedRealtime() > end) fail("Timed out: " + label)
+            SystemClock.sleep(50)
+        }
+    }
+
+    private fun tone(file: File) {
+        val rate = 8000
+        val samples = rate * 6
+        val body = samples * 2
+        val b = ByteBuffer.allocate(44 + body).order(ByteOrder.LITTLE_ENDIAN)
+        fun text(s: String) {
+            b.put(s.toByteArray(Charsets.US_ASCII))
+        }
+        text("RIFF")
+        b.putInt(36 + body)
+        text("WAVE")
+        text("fmt ")
+        b.putInt(16)
+        b.putShort(1)
+        b.putShort(1)
+        b.putInt(rate)
+        b.putInt(2 * rate)
+        b.putShort(2)
+        b.putShort(16)
+        text("data")
+        b.putInt(body)
+        repeat(samples) { b.putShort((if (it % 40 < 20) 1200 else -1200).toShort()) }
+        file.writeBytes(b.array())
+    }
+
+    @Test
+    fun serviceControllerCanPauseSeekAndResumeGeneratedFileAfterNativeQueueEdit() {
+        assumeTrue(
+            BuildConfig.RUST_QUEUE_JNI &&
+                InstrumentationRegistry.getArguments().getString("syntheticPlayback") == "1"
+        )
+        check(
+            android.os.Build.HARDWARE.contains("ranchu") ||
+                android.os.Build.HARDWARE.contains("goldfish")
+        ) {
+            "Only a disposable emulator may run this fixture"
+        }
+        val context = inst.targetContext
+        val fixture = File.createTempFile("kakalist-tone-", ".wav", context.cacheDir)
+        var service: MusicService? = null
+        var control: MediaController? = null
+        var bound = false
+        val latch = CountDownLatch(1)
+        val conn =
+            object : ServiceConnection {
+                override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                    service = (binder as MusicService.MusicBinder).getService()
+                    latch.countDown()
+                }
+
+                override fun onServiceDisconnected(name: ComponentName) {}
+            }
+        val launch =
+            requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = inst.startActivitySync(launch)
+        try {
+            tone(fixture)
+            val component = ComponentName(context, MusicService::class.java)
+            bound =
+                context.bindService(
+                    Intent().setComponent(component).putExtra("internal_bind", true),
+                    conn,
+                    Context.BIND_AUTO_CREATE,
+                )
+            assertTrue(bound && latch.await(12, TimeUnit.SECONDS))
+            val svc = requireNotNull(service)
+            runBlocking { withTimeout(15_000) { svc.awaitPlaybackRestore() } }
+            val future = main {
+                MediaController.Builder(context, SessionToken(context, component)).buildAsync()
+            }
+            val c = future.get(15, TimeUnit.SECONDS)
+            control = c
+            val song =
+                SongItem(
+                    "kakalist-generated-audio",
+                    "Synthetic tone",
+                    null,
+                    emptyList(),
+                    null,
+                    duration = 6,
+                    isLocal = true,
+                )
+            main {
+                svc.player.setExternalReportingEnabled(false)
+                svc.player.setQueue(
+                    listOf(song, song, song.copy(id = "unplayed")),
+                    1,
+                    false,
+                    0,
+                    false,
+                    false,
+                )
+                val active = svc.player.queueState.value.entries[1].key
+                svc.player.moveQueueItem(1, 0, null)
+                assertEquals(active, svc.player.queueState.value.entries[0].key)
+                svc.player.play(song, Uri.fromFile(fixture).toString(), false)
+            }
+            until("real service decoded local WAV") {
+                svc.player.playbackState == Player.STATE_READY &&
+                    c.playbackState == Player.STATE_READY &&
+                    c.duration in 5900L..6100L
+            }
+            main { c.play() }
+            until("MediaController started PCM timeline") {
+                c.isPlaying && svc.player.currentPosition.value > 200L
+            }
+            main { c.pause() }
+            until("controller pause reached service") {
+                !svc.player.isPlaying.value && !c.isPlaying
+            }
+            val paused = main { c.currentPosition }
+            SystemClock.sleep(250)
+            assertTrue(kotlin.math.abs(main { c.currentPosition } - paused) < 120)
+            main { c.seekTo(3000) }
+            until("paused client and service seek") {
+                !c.isPlaying &&
+                    c.currentPosition in 2750L..3350L &&
+                    svc.player.currentPosition.value in 2750L..3350L
+            }
+            main { c.play() }
+            until("resumed past seek") { c.isPlaying && svc.player.currentPosition.value > 3270L }
+            main { c.stop() }
+            until("stop reset local player") {
+                svc.player.playbackState == Player.STATE_IDLE && !c.isPlaying
+            }
+        } finally {
+            try {
+                main {
+                    control?.release()
+                    service?.player?.stop()
+                }
+            } finally {
+                if (bound) context.unbindService(conn)
+                main { activity.finish() }
+                fixture.delete()
+            }
+        }
+    }
+}

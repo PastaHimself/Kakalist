@@ -9,7 +9,7 @@ on:
       - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/**'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/RustQueueNative.kt'
       - 'androidApp/src/main/kotlin/com/metrolist/android/playback/ExoPlaybackPlayer.kt'
-      - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playback/RustExoQueueAndroidTest.kt'
+      - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playback/**'
       - 'androidApp/src/main/kotlin/com/metrolist/android/playlistimport/**'
       - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playlistimport/**'
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/**'
@@ -121,7 +121,13 @@ jobs:
           adb install -t "${test_apks[0]}"
           component=$(adb shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrumentation:\([^ ]*\).* (target=com\.metrolist\.music\.debug)$/\1/p')
           test -n "$component"
-          adb shell am instrument -w -r -e class com.metrolist.android.playlistimport.RustPlaylistAndroidTest,com.metrolist.android.playback.RustExoQueueAndroidTest "$component" | tee "$RUNNER_TEMP/test-result.txt"
-          grep -q 'OK (2 tests)' "$RUNNER_TEMP/test-result.txt"
+          # Run exclusively on this fresh emulator with no service/provider network or user accounts.
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell settings put global airplane_mode_on 1
+          adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true
+          test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          adb shell am instrument -w -r -e syntheticPlayback 1 -e class com.metrolist.android.playlistimport.RustPlaylistAndroidTest,com.metrolist.android.playback.RustExoQueueAndroidTest,com.metrolist.android.playback.RustLocalMediaSessionAndroidTest "$component" | tee "$RUNNER_TEMP/test-result.txt"
+          grep -q 'OK (3 tests)' "$RUNNER_TEMP/test-result.txt"
           grep -q 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/test-result.txt"
           ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -(2|3|4)' "$RUNNER_TEMP/test-result.txt"

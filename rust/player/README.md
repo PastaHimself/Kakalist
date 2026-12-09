@@ -284,3 +284,17 @@ interface. The desktop integration test drives the same modeless dialog
 factory as the Library button under Xvfb; it does not certify a full app
 startup, renderer accessibility review, playback, mobile library UI, or
 bidirectional migration.
+
+### Android platform playback gate (not native Android decoding)
+
+The ephemeral Android-35 test starts the original debug app and binds the
+actual MusicService, edits duplicate occurrences with its opt-in Rust queue,
+then connects a real Media3 controller to the service token. Its only input
+is a six-second tone generated on the device; the gate disables the emulator's
+external network before starting instrumentation. It requires a ready decoder,
+advancing playhead, paused position, seek while paused, resumed progress and
+stop. The existing Android service/ExoPlayer still own OS media sessions,
+audio focus and decoding. This test is skipped outside an explicitly marked
+disposable emulator; the hosted gate rejects skips. Do not interpret test
+source or APK compilation as a passing device run or a background/physical
+lock-screen playback test.
