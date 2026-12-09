@@ -205,6 +205,17 @@ impl ApplicationSessionV1 {
             last_sync: None,
         })
     }
+    pub fn fingerprint(&self) -> String {
+        use std::fmt::Write as _;
+        let mut text = String::with_capacity(64);
+        for n in self.hash {
+            write!(text, "{n:02x}").expect("String is infallible")
+        }
+        text
+    }
+    pub fn playlist_id(&self) -> &str {
+        &self.id
+    }
     pub fn index(&self) -> usize {
         self.transport.index()
     }

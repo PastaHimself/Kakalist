@@ -38,9 +38,10 @@ internal object OfflineDeckFiles {
 }
 internal class OfflineDeck(val engine:CatalogEngine) {
     fun call(op:String,value:String="")=engine.call("bridge-offline-deck-v1",buildJsonObject{put("v",1);put("op",op);put("value",value)})
-    fun queue(snapshot:String,index:Int):OfflineDeckQueue {
+    fun queue(snapshot:String,index:Int,fingerprint:String?=null):OfflineDeckQueue {
         val obj=call("queue",snapshot)
         require(obj.getValue("id").jsonPrimitive.content==snapshot)
+        if(fingerprint!=null)require(obj.getValue("fingerprint").jsonPrimitive.content==fingerprint)
         val rows=obj.getValue("rows").jsonArray;require(rows.size in 1..512 && index in rows.indices)
         val files=mutableMapOf<String,Path>()
         val songs=rows.mapIndexed{i,v->
@@ -54,15 +55,18 @@ internal class OfflineDeck(val engine:CatalogEngine) {
         return OfflineDeckQueue(songs,index)
     }
 }
+internal object OfflineDeckLaunch { val requested=java.util.concurrent.atomic.AtomicBoolean(false) }
 @Composable
 internal fun RustOfflineDeckEntry(){
     val engine=remember {
         val b=System.getenv("KAKALIST_RUST_OFFLINE_DECK_BIN");val d=System.getenv("KAKALIST_RUST_CATALOG_DIR")
         if(b.isNullOrBlank()||d.isNullOrBlank())null else OfflineDeck(CatalogEngine(b,d))
     }?:return
-    TextButton(onClick={SwingUtilities.invokeLater{
+    val open:()->Unit={SwingUtilities.invokeLater{
         OfflineDeckWindow(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow,engine).show()
-    }}){Text("Local playlists (Rust)")}
+    }}
+    LaunchedEffect(Unit){if(OfflineDeckLaunch.requested.getAndSet(false))open()}
+    TextButton(onClick=open){Text("Local playlists (Rust)")}
 }
 internal class OfflineDeckWindow(
     owner:Window?,private val deck:OfflineDeck,
@@ -76,14 +80,17 @@ internal class OfflineDeckWindow(
     val window=JDialog(owner,"Local playlists")
     val choices=JList<String>();val tracks=JList<String>();val status=JLabel("Opening library…")
     val attachLyrics=JButton("Attach lyrics (.lrc)");val importButton=JButton("Import M3U");val open=JButton("Open playlist");val start=JButton("Play selected track")
+    val rememberPlayback=JCheckBox("Save listening position (Rust)",false)
+    val resumeSaved=JButton("Resume saved")
+    private var active:DesktopOfflineSession?=null
     private val work=Executors.newSingleThreadExecutor{r->Thread(r,"local-playlist-library").apply{isDaemon=true}}
     private var task:Future<*>?=null;private var generation=0;private var ids=emptyList<String>();private var snapshot:String?=null
     init{
         check(SwingUtilities.isEventDispatchThread());window.defaultCloseOperation=WindowConstants.DISPOSE_ON_CLOSE
         for(l in listOf(choices,tracks)){l.selectionMode=ListSelectionModel.SINGLE_SELECTION;l.cellRenderer=DefaultListCellRenderer().apply{putClientProperty("html.disable",true)}}
-        val controls=JPanel();listOf(importButton,open,start,attachLyrics).forEach(controls::add);window.add(status,BorderLayout.NORTH)
+        val controls=JPanel();listOf(importButton,open,start,attachLyrics,rememberPlayback,resumeSaved).forEach(controls::add);window.add(status,BorderLayout.NORTH)
         window.add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT,JScrollPane(choices),JScrollPane(tracks)),BorderLayout.CENTER);window.add(controls,BorderLayout.SOUTH)
-        window.setSize(760,360);window.setLocationRelativeTo(owner)
+        window.setSize(980,360);window.setLocationRelativeTo(owner)
         choices.addListSelectionListener{open.isEnabled=choices.selectedIndex in ids.indices}
         tracks.addListSelectionListener{start.isEnabled=snapshot!=null && tracks.selectedIndex>=0;attachLyrics.isEnabled=start.isEnabled}
         importButton.addActionListener {val path=choose(window)?:return@addActionListener;run({deck.call("import",path.toAbsolutePath().toString());deck.call("list")}){showList(it)}}
@@ -105,9 +112,27 @@ internal class OfflineDeckWindow(
                 status.text="Timed lyrics attached for this session"
             }
         }
+        resumeSaved.addActionListener { rememberPlayback.isSelected=true;session("restore") }
+        rememberPlayback.addActionListener {if(!rememberPlayback.isSelected){active?.close();active=null}}
         start.addActionListener {val id=snapshot?:return@addActionListener;val index=tracks.selectedIndex;if(index<0)return@addActionListener
+            if(rememberPlayback.isSelected){session("start $id $index");return@addActionListener}
             run({deck.queue(id,index)}){q->play(q);status.text="Playing track ${q.index+1} of ${q.songs.size}"} }
-        window.addWindowListener(object:WindowAdapter(){override fun windowClosed(e:WindowEvent?){generation++;task?.cancel(true);work.shutdownNow()}})
+        window.addWindowListener(object:WindowAdapter(){override fun windowClosed(e:WindowEvent?){generation++;active?.close();task?.cancel(true);work.shutdownNow()}})
+    }
+    private fun session(command:String){
+        active?.close();active=null
+        val token=++generation
+        task?.cancel(true);status.text="Opening saved session…"
+        task=work.submit {
+            val result=runCatching{DesktopOfflineSession(deck,command)}
+            SwingUtilities.invokeLater {
+                val session=result.getOrNull()
+                if(token!=generation || !window.isDisplayable){session?.close();return@invokeLater}
+                if(session==null){status.text="Saved session unavailable; no playback started.";return@invokeLater}
+                try{session.connect{if(active===session)status.text="Saved session ended; original library unchanged."};active=session;status.text="Rust session: track ${session.index+1} of ${session.count}"}
+                catch(e:Exception){session.close();status.text="Switch to local playback first."}
+            }
+        }
     }
     fun show(){window.isVisible=true;run({deck.call("list")}){showList(it)}}
     private fun showList(obj:JsonObject){

@@ -81,6 +81,10 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
             }
             let media = LocalMedia::new(&e.source, PathScope::PlaylistDirectory)?;
             let queue = q["op"] == "queue";
+            use sha2::{Digest, Sha256};
+            let mut digest = Sha256::new();
+            p.write(&mut digest)?;
+            let fingerprint = format!("{:x}", digest.finalize());
             let mut rows = vec![];
             for (i, t) in p.tracks().iter().enumerate() {
                 let path = media.resolve(t.reference()).ok();
@@ -100,7 +104,7 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
                 }
                 rows.push(row);
             }
-            json!({"v":1,"id":e.id,"name":e.name(),"rows":rows})
+            json!({"v":1,"id":e.id,"name":e.name(),"fingerprint":fingerprint,"rows":rows})
         }
         _ => return Err("unknown operation".into()),
     };

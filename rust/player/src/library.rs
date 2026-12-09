@@ -1,5 +1,6 @@
 //! Private versioned snapshots; the original playlist and the legacy Room database are never written.
 pub mod app_session;
+pub mod session_host;
 use crate::playlist::{Playlist, MAX_CHARACTERS, MAX_TRACKS};
 use sha2::{Digest, Sha256};
 use std::fmt;

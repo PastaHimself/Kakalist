@@ -38,9 +38,10 @@ class OfflineDeckPlayerSessionTest {
         for(k in listOf("HOME","XDG_CONFIG_HOME","XDG_DATA_HOME","XDG_CACHE_HOME","XDG_RUNTIME_DIR"))check(Path.of(requireNotNull(System.getenv(k))).toRealPath().startsWith(root))
         check(Path.of(System.getProperty("user.home")).toRealPath().startsWith(root))
         check(System.getenv("PULSE_SERVER").startsWith("unix:$root/"));check(!java.awt.GraphicsEnvironment.isHeadless())
-        val profile=Files.createDirectory(root.resolve("snapshots"),PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
-        val media=Files.createDirectory(root.resolve("audio"));tone(media.resolve("a.wav"));tone(media.resolve("b.wav"))
-        val source=media.resolve("sample.m3u");Files.writeString(source,"#EXTM3U\n#EXTINF:15,One\na.wav\n#EXTINF:15,Two\nb.wav\n#EXTINF:15,Again\na.wav\n")
+        val restore=System.getenv("KAKALIST_TEST_SESSION_PASS")=="restore"
+        val profile=if(restore)root.resolve("snapshots") else Files.createDirectory(root.resolve("snapshots"),PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+        val media=root.resolve("audio");if(!restore){Files.createDirectory(media);tone(media.resolve("a.wav"));tone(media.resolve("b.wav"))}
+        val source=media.resolve("sample.m3u");if(!restore)Files.writeString(source,"#EXTM3U\n#EXTINF:15,One\na.wav\n#EXTINF:15,Two\nb.wav\n#EXTINF:15,Again\na.wav\n")
         Settings.replaceSharedForTest(Settings(PropertiesSettings(Properties())))
         startKoin{modules(coreModule,sharedModule,composeStateModule)}
         val deck=OfflineDeck(CatalogEngine(requireNotNull(System.getenv("KAKALIST_TEST_DECK_BIN")),profile.toString()))
@@ -50,9 +51,21 @@ class OfflineDeckPlayerSessionTest {
             // Same default callback as the Library button. Never substitute the playback or audio renderer.
             PlayerState.player.setExternalReportingEnabled(false)
             edt{PlayerState.setVolumeLevel(0.8f)}
+            if(restore){
+                check(!Files.exists(source))
+                await("saved library"){ui.status.text=="1 saved playlists"}
+                check(PlayerState.currentTrack==null);edt{ui.resumeSaved.doClick()}
+                await("restored duplicate"){PlayerState.currentTrack?.title=="Again" && PlayerState.queue.state.value.currentIndex==2}
+                await("restored exact paused position"){!PlayerState.player.isPlaying.value && PlayerState.player.currentPlaybackPositionMs() in 3600L..4400L}
+                Thread.sleep(450)
+                assertTrue(PlayerState.player.currentPlaybackPositionMs() in 3600L..4400L)
+                edt{PlayerState.play()};await("audible restored playback"){PlayerState.player.isPlaying.value && PlayerState.player.currentPlaybackPositionMs()>4600}
+                println("KAKALIST_PLAYER_SESSION_OK: separate original-player JVM restored third occurrence and confirmed paused position; resumed real output")
+                return
+            }
             await("library ready"){ui.status.text=="0 saved playlists"};edt{ui.importButton.doClick()};await("snapshot"){ui.choices.model.size==1}
             edt{ui.choices.selectedIndex=0;ui.open.doClick()};await("three occurrences"){ui.tracks.model.size==3}
-            edt{ui.tracks.selectedIndex=2;ui.start.doClick()}
+            edt{ui.rememberPlayback.doClick();ui.tracks.selectedIndex=2;ui.start.doClick()}
             await("normal desktop dispatch"){PlayerState.currentTrack?.title=="Again"}
             await("audible media clock"){PlayerState.player.isPlaying.value && PlayerState.player.currentPosition.value>1900}
             edt{ui.attachLyrics.doClick()};await("explicit local LRC imported"){LyricsState.currentLyricsProvider=="Local LRC"}
@@ -68,8 +81,10 @@ class OfflineDeckPlayerSessionTest {
             val displayed=com.metrolist.shared.api.lyrics.LyricsUtils.findCurrentLineIndex(entries,PlayerState.player.currentPlaybackPositionMs())
             assertEquals("Second fixture line",entries[displayed].text)
             edt{PlayerState.play()};await("resume"){PlayerState.player.isPlaying.value && PlayerState.player.currentPlaybackPositionMs()>4100}
-            edt{PlayerState.stop()};await("stop"){!PlayerState.player.isPlaying.value}
-            println("KAKALIST_PLAYER_SESSION_OK: default dispatch, occurrence 3 of 3, play/pause/seek/resume/stop")
+            edt{PlayerState.pause();PlayerState.seekToPosition(4000)}
+            await("observed Rust checkpoint"){val path=profile.resolve("player-session-v1");runCatching{val b=ByteBuffer.wrap(Files.readAllBytes(path));b.getLong(112) in 3600L..4400L && b.get(128).toInt()==1}.getOrDefault(false)}
+            Files.delete(source)
+            println("KAKALIST_PLAYER_SESSION_OK: default dispatch, occurrence 3 of 3, play/pause/seek, durable checkpoint for second JVM")
         }finally{edt{ui.window.dispose();PlayerState.stop()};PlayerState.player.release();stopKoin();Settings.replaceSharedForTest(null)}
     }
 }

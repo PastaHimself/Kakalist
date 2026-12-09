@@ -32,6 +32,10 @@ on:
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustOfflineDeck.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/DesktopOfflineSession.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/DesktopQueueRadio.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/Main.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/FullOfflineAppJourney.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckJourneyTest.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckPlayerSessionTest.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
@@ -86,6 +90,10 @@ on:
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustOfflineDeck.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/DesktopOfflineSession.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/DesktopQueueRadio.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/Main.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/FullOfflineAppJourney.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckJourneyTest.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckPlayerSessionTest.kt'
       - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
@@ -349,6 +357,7 @@ jobs:
           export KAKALIST_TEST_CLASSPATH="$RUNNER_TEMP/kakalist-isolated-jvm-classpath.txt"
           ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" -I rust/player/scripts/desktop_session_classpath.gradle --no-configuration-cache --no-scan :desktopApp:writeOfflineSessionClasspath
           rust/player/scripts/smoke_desktop_session.sh
+          rust/player/scripts/smoke_desktop_session.sh --full-app
       - name: Run the original desktop suites without a test-name filter
         run: |
           # Mandatory aggregate, in addition to the unskippable targeted parity gates above.

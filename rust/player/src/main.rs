@@ -49,6 +49,20 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         println!("{HELP}");
         return Ok(());
     }
+    if command == "bridge-app-session-v1" && args.len() == 1 {
+        let dir = std::env::var_os("KAKALIST_LIBRARY_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or("explicit profile required")?;
+        let lib = kakalist_player::library::Library::open_existing(dir)
+            .map_err(|_| "unavailable profile")?;
+        return kakalist_player::library::session_host::serve(
+            &lib,
+            io::stdin().lock(),
+            io::stdout().lock(),
+        )
+        .map_err(|_| "offline session unavailable".to_owned());
+    }
     #[cfg(feature = "room-library")]
     if command == "bridge-catalog-v1" && args.len() == 1 {
         let path = std::env::var_os("KAKALIST_LIBRARY_DIR")

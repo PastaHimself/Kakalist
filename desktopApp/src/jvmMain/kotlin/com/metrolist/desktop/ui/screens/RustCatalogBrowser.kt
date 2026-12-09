@@ -35,6 +35,11 @@ internal data class CatalogRow(
 internal data class CatalogPage(val rows: List<CatalogRow>, val more: Boolean)
 
 internal class CatalogEngine(private val binary: String, private val directory: String) {
+    fun sessionProcess():Process {
+        val b=Path.of(binary);val d=Path.of(directory)
+        require(b.isAbsolute && Files.isRegularFile(b,NOFOLLOW_LINKS) && Files.isExecutable(b) && d.isAbsolute && Files.isDirectory(d,NOFOLLOW_LINKS))
+        return ProcessBuilder(b.toString(),"bridge-app-session-v1").apply {environment().clear();environment()["KAKALIST_LIBRARY_DIR"]=d.toString();redirectError(ProcessBuilder.Redirect.DISCARD)}.start()
+    }
     fun call(protocol:String,request:JsonObject):JsonObject{
         require(protocol=="bridge-catalog-v1" || protocol=="bridge-offline-deck-v1")
         val b = Path.of(binary)
