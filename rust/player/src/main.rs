@@ -49,6 +49,21 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         println!("{HELP}");
         return Ok(());
     }
+    #[cfg(feature = "room-library")]
+    if command == "bridge-catalog-v1" && args.len() == 1 {
+        let path = std::env::var_os("KAKALIST_LIBRARY_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or("select an explicit absolute catalog profile")?;
+        let lib = kakalist_player::library::Library::open_existing(path)
+            .map_err(|_| "catalog profile unavailable")?;
+        return kakalist_player::room_library::browser::bridge(
+            &lib,
+            io::stdin().lock(),
+            io::stdout().lock(),
+        )
+        .map_err(|e| e.to_string());
+    }
     #[cfg(feature = "native-http")]
     if command == "bridge-media-range-v1" && args.len() == 1 {
         return kakalist_player::media_range::bridge(

@@ -187,6 +187,10 @@ impl Library {
             dirs.mode(0o700);
         }
         dirs.create(&root)?;
+        Self::open_existing(root)
+    }
+    /// Browsing never creates a profile. Applies the exact same ownership and symlink checks.
+    pub fn open_existing(root: PathBuf) -> io::Result<Self> {
         let m = fs::symlink_metadata(&root)?;
         if !m.is_dir() {
             return Err(invalid("library must be a directory, not a symlink"));

@@ -260,3 +260,27 @@ Enter starts the selected occurrence. Space pauses/resumes; J and L seek backwar
 Rust owns the selected occurrence, queue progression/EOF, paused intent, seek target/confirmation, generations, cancellation and failures. mpv decodes and supplies the OS audio sink/position; a reported playhead is **not** a sample-accurate DAC timestamp. Loading or failed media is never counted as successful output. Repeated identical media paths remain separate occurrences. Each occurrence has a separate backend process and owner-only local IPC directory; stop/close kills and reaps that process, including a paused or unresponsive backend. This route accepts canonical local WAV/FLAC/Ogg/MP3 files only under the selected playlist directory; no URL playlists, configuration files, scripts, automatic sidecars or network provider are passed to mpv. Unknown containers leave the original mode available.
 
 For CI, `xvfb-run -a python3 scripts/smoke_transport.py target/release/kakalist-ui` operates the actual window and real mpv decoder against generated audio using a null output. It verifies an observed pause, position freeze, two-way seek, actual progress after resume, previous/next between duplicate occurrences, natural EOF advancing to another sample rate, errors, backend death, explicit stop, window close and absence of leaked descendant processes/private sockets. Physical speaker output, Bluetooth, macOS, Android foreground services and iOS background playback remain distinct gates; these tests do not certify them.
+
+### Opt-in native saved-catalog browser inside the original desktop app
+
+The **Library → Browse Rust catalog** button appears only when both
+`KAKALIST_RUST_CATALOG_BIN` (absolute trusted executable built with
+`room-library`) and `KAKALIST_RUST_CATALOG_DIR` (existing absolute private
+Rust library directory) are explicitly supplied to the desktop app.
+No environment variables means no new button and the original Room path.
+Press the button, select a previously imported catalog, and open a playlist
+to see its ordered occurrences, songs to see artists, or albums to see their
+tracks. Back and page controls are keyboard accessible. The browser neither
+opens the original database nor imports, synchronizes, or plays anything.
+No original account or database is needed; test samples are synthetic.
+
+The versioned stdin/stdout command `bridge-catalog-v1` accepts only fixed
+read-only projections, with 1–64 results per page, four string columns per
+row (occurrence key, target entity ID, label, detail), bounded byte counts,
+and explicit private root. The app queries only on request, clears the child
+environment apart from the chosen library, and kills stale/closed queries.
+No general SQL, raw database path, URL handler or account fields cross the
+interface. The desktop integration test drives the same modeless dialog
+factory as the Library button under Xvfb; it does not certify a full app
+startup, renderer accessibility review, playback, mobile library UI, or
+bidirectional migration.

@@ -313,3 +313,6 @@ pub fn command(lib: &Library, args: &[OsString]) -> Result<(), String> {
     }
     run(lib, args).map_err(|e| format!("catalog: {e}"))
 }
+
+#[path = "room_browser.rs"]
+pub mod browser;

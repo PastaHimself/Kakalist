@@ -41,6 +41,10 @@ def fixture(path):
     insert(c,"album_artist_map",albumId="al",artistId="a",order=2)
     insert(c,"search_history",query="PRIVATE_SEARCH_TERM")
     c.commit();c.close()
+if len(sys.argv)==3 and sys.argv[1]=="--prepare":
+    path=pathlib.Path(sys.argv[2])
+    if path.exists():raise SystemExit("refusing existing destination")
+    fixture(path);sys.exit(0)
 with tempfile.TemporaryDirectory(prefix="kakalist-room-fixture-") as tmp:
     base=pathlib.Path(tmp);profile=base/"private-profile";src=base/"fixture ?# 雪.db";fixture(src)
     env={"PATH":os.environ["PATH"],"HOME":str(base),"KAKALIST_LIBRARY_DIR":str(profile)}
@@ -53,6 +57,18 @@ with tempfile.TemporaryDirectory(prefix="kakalist-room-fixture-") as tmp:
     require(sha(src)==before and not list(base.glob("*.db-*")),"source changed")
     require(target.stat().st_mode&0o777==0o600 and profile.stat().st_mode&0o777==0o700,"profile permissions")
     require(cli("list")=="day1\n","list across restart")
+    def page(**over):
+        obj={"v":1,"kind":"catalogs","catalog":"","id":"","offset":0,"limit":40,**over}
+        return subprocess.run([str(EXE),"bridge-catalog-v1"],input=json.dumps(obj),text=True,capture_output=True,env=env,timeout=6)
+    require(json.loads(page().stdout)["rows"]==[["day1","day1","day1",""]],"catalog discovery")
+    req={"kind":"tracks","catalog":"day1","id":"p","limit":2}
+    part=json.loads(page(**req).stdout);end=json.loads(page(**req,offset=2).stdout)
+    require(part["more"] and not end["more"] and [(r[0],r[1]) for r in part["rows"]+end["rows"]]==[("11","s1"),("22","s2"),("55","s1")],"occurrence-aware pagination")
+    for bad in [dict(kind="sync"),dict(catalog="../raw"),dict(limit=65),dict(offset=999999),dict(extra="raw")]:
+        require(page(**bad).returncode!=0,"invalid bridge query accepted")
+    no=base/"nonexistent";bad=subprocess.run([str(EXE),"bridge-catalog-v1"],input="{}",text=True,capture_output=True,env={**env,"KAKALIST_LIBRARY_DIR":str(no)})
+    require(bad.returncode and not no.exists(),"browse created profile")
+
     rows=lambda *a:[json.loads(line) for line in cli(*a).splitlines()]
     require(rows("playlists","day1")==[["p","Saved 🌲"]],"saved playlists only")
     require(rows("tracks","day1","p")==[[11,0,"s1","曲 🎵"],[22,0,"s2","Second"],[55,2,"s1","曲 🎵"]],"occurrences, ties, Unicode")

@@ -19,6 +19,9 @@ on:
       - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/MusicPlayer.kt'
       - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMedia.kt'
       - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMediaTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
@@ -47,6 +50,9 @@ on:
       - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/MusicPlayer.kt'
       - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMedia.kt'
       - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMediaTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
       - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
@@ -228,3 +234,20 @@ jobs:
         run: |
           cargo build --manifest-path rust/player/Cargo.toml --locked --release -p kakalist-playlist-c
           rust/player/scripts/smoke_cabi.sh "$PWD/rust/player/target/release"
+
+      - name: Open the actual native desktop catalog view on a disposable display
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal
+          cargo +1.89.0 build --manifest-path rust/player/Cargo.toml --release --locked --features room-library --bin kakalist
+          command -v xvfb-run && command -v xauth || (sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth)
+          export KAKALIST_TEST_CATALOG_DIR="$RUNNER_TEMP/synthetic-catalog-profile"
+          export KAKALIST_TEST_CATALOG_BIN="$PWD/rust/player/target/release/kakalist"
+          python3 rust/player/scripts/smoke_room.py --prepare "$RUNNER_TEMP/synthetic-room.db"
+          KAKALIST_LIBRARY_DIR="$KAKALIST_TEST_CATALOG_DIR" "$KAKALIST_TEST_CATALOG_BIN" library room import demo "$RUNNER_TEMP/synthetic-room.db"
+          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*DesktopRustCatalogBrowserTest'
+          python3 - <<'PYXML'
+          import pathlib,xml.etree.ElementTree as E
+          p,=pathlib.Path("desktopApp/build/test-results/jvmTest").glob("TEST-*DesktopRustCatalogBrowserTest.xml")
+          s=E.parse(p).getroot()
+          assert [s.get(k) for k in ("tests","failures","errors","skipped")]==["2","0","0","0"],s.attrib
+          PYXML
