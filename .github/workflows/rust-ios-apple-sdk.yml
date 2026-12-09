@@ -47,7 +47,7 @@ jobs:
           for row in "iphoneos arm64-apple-ios17.0 iosArm64" "iphonesimulator arm64-apple-ios17.0-simulator iosSimulatorArm64"; do
             read -r sdk target arch <<< "$row"
             xcrun --sdk "$sdk" clang -Wall -Wextra -Werror -target "$target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" -Irust/player/capi/include rust/player/capi/tests/consumer.c "$RUNNER_TEMP/kakalist-apple/$arch/libkakalist_playlist_c.a" -liconv -lresolv -framework Security -framework CoreFoundation -o "$RUNNER_TEMP/consumer-$arch"
-            xcrun lipo -verify_arch arm64 "$RUNNER_TEMP/consumer-$arch"
+            xcrun lipo "$RUNNER_TEMP/consumer-$arch" -verify_arch arm64
             xcrun vtool -show-build "$RUNNER_TEMP/consumer-$arch"
           done
       - name: Prepare the verified official Gradle plugin for Gradle and Xcode subprocesses
@@ -64,5 +64,5 @@ jobs:
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/kakalist-cross-app" build
           app=$(find "$RUNNER_TEMP/kakalist-cross-app/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
           test -n "$app"; exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
-          xcrun lipo -verify_arch arm64 "$app/$exe"
+          xcrun lipo "$app/$exe" -verify_arch arm64
           # This is an SDK link/build, not ARM runtime evidence; the ARM simulator gate remains required.
