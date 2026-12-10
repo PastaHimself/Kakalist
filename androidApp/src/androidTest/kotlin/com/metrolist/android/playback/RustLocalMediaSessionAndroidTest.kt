@@ -158,6 +158,7 @@ class RustLocalMediaSessionAndroidTest {
             val c = future.get(15, TimeUnit.SECONDS)
             control = c
             if(pass=="browse"){
+                main{svc.player.setExternalReportingEnabled(false)}
                 val root=RustOfflineCopies.root(context)
                 val prior=requireNotNull(com.metrolist.shared.playlistimport.RustOfflineSessionNative.saved(root)).cards.single()
                 assertEquals(3,prior.count);assertFalse(main{c.isPlaying})
@@ -172,6 +173,10 @@ class RustLocalMediaSessionAndroidTest {
                 assertFalse(main{c.isPlaying});clickAppLabel("Track 2 · same audio as track 1")
                 until("real Library opened chosen older duplicate"){svc.player.queueState.value.currentIndex==1 &&
                     svc.player.currentSong.value?.playlistOccurrenceId=="native:"+prior.id+":1" && c.isPlaying && c.currentPosition>300}
+                val refused=CountDownLatch(1);var wrong=true
+                main{svc.rustOffline.launchSaved("f".repeat(64),0){ok->wrong=ok;refused.countDown()}}
+                assertTrue(refused.await(5,TimeUnit.SECONDS));assertFalse(wrong)
+                until("failed selection preserved actual playback"){svc.player.queueState.value.currentIndex==1 && c.isPlaying && c.currentPosition>550}
                 main{svc.rustOffline.close();c.stop()};until("Media3 stops"){!c.isPlaying}
                 println("RUST_OFFLINE_MEDIA3_BROWSE_OK");return
             }

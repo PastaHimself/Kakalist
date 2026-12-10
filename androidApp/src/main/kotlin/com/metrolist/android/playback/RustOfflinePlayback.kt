@@ -58,6 +58,17 @@ internal class RustOfflinePlayback(private val service:MusicService,private val 
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private var ticket=0L
     fun close(){ticket++;job?.cancel();job=null;native?.close();native=null}
+    /** An unavailable browsed set must not retire the current session. Old async browse results cannot replace newer transport. */
+    private var browseRequest=0L
+    fun launchSaved(id:String,index:Int,done:(Boolean)->Unit){
+        if(!com.metrolist.android.BuildConfig.RUST_QUEUE_JNI||!permitted()){done(false);return}
+        val req=++browseRequest;val previous=ticket
+        scope.launch{
+            val rows=withContext(Dispatchers.IO){RustOfflineSessionNative.rows(RustOfflineCopies.root(service),id)}
+            if(req!=browseRequest||ticket!=previous||!permitted()||rows==null||index !in rows.indices||rows.any{!it.ready}){done(false);return@launch}
+            launch("snapshot:"+id,index,done)
+        }
+    }
     fun launch(manifest:String?,index:Int=0,done:(Boolean)->Unit={}){
         if(!com.metrolist.android.BuildConfig.RUST_QUEUE_JNI||!permitted()){done(false);return}
         close();val key=ticket

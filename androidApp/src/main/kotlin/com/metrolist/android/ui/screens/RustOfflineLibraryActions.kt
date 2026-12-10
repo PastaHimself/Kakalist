@@ -66,7 +66,7 @@ import com.metrolist.shared.playlistimport.RustOfflineSessionNative
                     TextButton(enabled=!busy&&player!=null&&rows.all{it.ready},onClick={
                         val id=selected
                         if(id!=null&&player!=null){busy=true;player.openRustOffline("snapshot:"+id,r.occurrence){ok->
-                            busy=false;if(ok)dismiss() else message="Could not start this set. No replacement was selected."
+                            busy=false;if(ok)dismiss() else message="Cannot open this set. Check private media and playback mode."
                         }}
                     }){Text(label)}
                 }
