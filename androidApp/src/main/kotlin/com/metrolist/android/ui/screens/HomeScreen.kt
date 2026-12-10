@@ -153,17 +153,17 @@ fun HomeScreen(
     val isPlaying = playerConnection?.isPlaying?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
     val database: MusicDatabase = koinInject()
     val scope = rememberCoroutineScope()
-    val networkState by PlaybackNetworkStateStore.state.collectAsStateWithLifecycle()
-    val cachedSongIds by remember(database) {
-        database
-            .dao()
-            .cachedAudioIds()
-            .map { it.toSet() }
-            .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = emptySet())
-    val isOffline = !networkState.connected
-    val isHomeItemEnabled: (YTItem) -> Boolean = { item ->
-        !isOffline || item.isAvailableOffline(cachedSongIds)
+    val isOffline by remember {
+        PlaybackNetworkStateStore.state.map { !it.connected }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = !PlaybackNetworkStateStore.current.connected)
+    // Keep availability private to the current connection mode: never reuse stale offline IDs on re-entry.
+    val cachedSongIds = androidx.compose.runtime.key(database, isOffline) {
+        val ids by remember(database, isOffline) { homeOfflineIds(isOffline) { database.dao().cachedAudioIds() } }
+            .collectAsStateWithLifecycle(initialValue = emptySet())
+        ids
+    }
+    val isHomeItemEnabled: (YTItem) -> Boolean = remember(isOffline, cachedSongIds) {
+        { item -> !isOffline || item.isAvailableOffline(cachedSongIds) }
     }
 
     val listState = rememberLazyListState()
