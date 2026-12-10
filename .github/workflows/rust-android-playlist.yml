@@ -291,7 +291,7 @@ jobs:
 
   isolated-home-apk:
     name: Verify isolated release-like Home on synthetic API35
-    if: github.event.before == '215930714f206875dca251662e3d7737fbe9b04c'
+    if: github.event.before == 'eda888340b1a7c94cee2b3be701740f34665d0d3'
     needs: android-emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -336,8 +336,9 @@ jobs:
           python3 scripts/phone_perf/verify.py "$p" --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           "$signer" verify --print-certs "$p" | tee "$RUNNER_TEMP/signers"
-          expected=$(keytool -exportcert -alias androiddebugkey -keystore "$HOME/.android/debug.keystore" -storepass android | sha256sum | cut -d' ' -f1)
-          test "$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/signers")" = "$expected"
+          keytool -exportcert -alias androiddebugkey -keystore "$HOME/.android/debug.keystore" -storepass android > "$RUNNER_TEMP/runner-debug-cert.der"
+          python3 -m unittest discover -s scripts/phone_perf
+          python3 scripts/phone_perf/signer.py "$RUNNER_TEMP/signers" "$RUNNER_TEMP/runner-debug-cert.der"
           test -s androidApp/build/outputs/mapping/benchmark/mapping.txt
           sha256sum "$p"
       - name: Verify isolated no-replacement install and real Home traversal (no timing)
