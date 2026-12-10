@@ -79,6 +79,7 @@ enum PrivateOfflineFiles {
 private let privateImportQueue = DispatchQueue(label: "kakalist.private.wav.import")
 struct PrivateOfflineLibraryView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var browsing = false
     @State private var picking = false
     @State private var note = "Files are copied to this app only."
     @State private var busy = false
@@ -89,10 +90,12 @@ struct PrivateOfflineLibraryView: View {
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                 Text(IosRustOfflineBridge.shared.status).font(.subheadline)
             }
+            Button("Browse saved offline sets") { browsing=true }.accessibilityIdentifier("rust-offline-browse").disabled(busy)
             Button("Copy WAV files and play") { picking = true }.disabled(busy)
             Button("Resume saved queue") { IosRustOfflineBridge.shared.resume(); note = "The saved queue keeps its last confirmed pause state." }.disabled(busy)
             Button("Done") { dismiss() }.disabled(busy)
         }.padding().interactiveDismissDisabled(busy)
+        .sheet(isPresented: $browsing) { SavedOfflineSetsView() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result, !urls.isEmpty else { return }
             busy = true; note = "Copying selected files…"
@@ -108,6 +111,56 @@ struct PrivateOfflineLibraryView: View {
     }
 }
 
+// Only private ordinal descriptions cross into SwiftUI, never paths or account identifiers.
+private struct SavedOfflineSetsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var cards: [IosOfflineCard]=[]
+    @State private var rows: [IosOfflineRow]=[]
+    @State private var selected: String?
+    @State private var more=false
+    @State private var busy=false
+    @State private var message=""
+    private func page(_ after:String){
+        busy=true
+        privateImportQueue.async {
+            let page=IosRustOfflineBridge.shared.savedSets(after:after)
+            DispatchQueue.main.async {busy=false
+                guard let page else {message="Could not read saved sets.";return}
+                cards=page.cards;more=page.more;selected=nil;rows=[]
+                message=cards.isEmpty ? "No saved offline sets." : "Choose a set."
+            }
+        }
+    }
+    private func open(_ id:String){
+        busy=true
+        privateImportQueue.async {
+            let preview=IosRustOfflineBridge.shared.savedRows(id:id)
+            DispatchQueue.main.async {busy=false
+                guard let preview else {message="This set is unavailable.";return}
+                selected=id;rows=preview;message="Choose an occurrence to play."
+            }
+        }
+    }
+    var body:some View{
+        VStack{
+            Text("Saved offline sets").font(.headline); Text(message)
+            if let selected {
+                List(rows,id:\.occurrence){row in
+                    Button("Track "+String(row.occurrence+1)+(row.sameAs==row.occurrence ? "" : " · same audio as track "+String(row.sameAs+1))+(row.ready ? "" : " · missing")){
+                        if IosRustOfflineBridge.shared.playSaved(id:selected,index:row.occurrence){dismiss()}else{message="This occurrence is unavailable."}
+                    }.accessibilityIdentifier("rust-offline-track-"+String(row.occurrence)).disabled(!row.ready||busy)
+                }
+                Button("Back to sets"){self.selected=nil;rows=[];message="Choose a set."}
+            } else {
+                List(cards,id:\.id){card in Button("Set "+String(card.id.prefix(8))+" · "+String(card.count)+" tracks"){open(card.id)}.disabled(busy)}
+                if more,let cursor=cards.last?.id{Button("Next 24 sets"){page(cursor)}.disabled(busy)}
+                Button("First page"){page("")}.disabled(busy)
+            }
+            Button("Done"){dismiss()}
+        }.padding().onAppear{page("")}
+    }
+}
+
 #if DEBUG && targetEnvironment(simulator)
 // Disposable CI simulator only; never accepts a file, account, URL or command from a caller.
 @MainActor
@@ -115,7 +168,7 @@ enum PrivateOfflineSimulatorProof {
     private static var begun = false
     static func run() async {
         guard !begun, let phase = ProcessInfo.processInfo.environment["KAKALIST_PRIVATE_SESSION_FIXTURE"],
-              ["save","restore"].contains(phase) else { return }
+              ["save","restore","browse"].contains(phase) else { return }
         begun = true
         let fm = FileManager.default
         guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
@@ -146,12 +199,22 @@ enum PrivateOfflineSimulatorProof {
                 bridge.seek(position: 3000)
                 try await waitFor { bridge.paused && abs(bridge.position-3000) <= 100 }
                 // A save marker alone is insufficient: host separately parses and checks the durable cursor.
-            } else {
+            } else if phase == "restore" {
                 guard bridge.index == -1, bridge.status == "Idle" else { throw PrivateOfflineFiles.Failure.invalid }
                 bridge.resume()
                 try await waitFor { bridge.index == 2 && bridge.paused && abs(bridge.position-3000) <= 100 }
                 bridge.pauseOrContinue()
                 try await waitFor { !bridge.paused && bridge.position > 3600 }
+            } else {
+                guard bridge.index == -1, bridge.status == "Idle",
+                      let page=bridge.savedSets(after:""),let card=page.cards.first(where:{$0.count==3}),
+                      let rows=bridge.savedRows(id:card.id),rows.count==3,rows[1].sameAs==0,rows[1].ready,
+                      bridge.index == -1,bridge.status == "Idle",
+                      bridge.playSaved(id:card.id,index:1) else {throw PrivateOfflineFiles.Failure.invalid}
+                try await waitFor {bridge.index==1 && !bridge.paused && bridge.position>500}
+                guard !bridge.playSaved(id:String(repeating:"f",count:64),index:1) else{throw PrivateOfflineFiles.Failure.invalid}
+                let prior=bridge.position
+                try await waitFor {bridge.index==1 && !bridge.paused && bridge.position>prior+250}
             }
             try Data("\(phase) \(bridge.index) \(bridge.position) \(bridge.paused)".utf8)
                 .write(to: docs.appendingPathComponent("rust-offline-\(phase).ok"), options: .atomic)

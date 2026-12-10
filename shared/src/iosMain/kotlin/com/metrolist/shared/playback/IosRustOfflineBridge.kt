@@ -32,9 +32,31 @@ object IosRustOfflineBridge{
     fun seek(position:Long){if(handle!=null && status=="Active" && position in 0..(sample?.duration?:0))controller?.seekTo(position)}
     fun detach(){sample=null;status="Idle";serial++;worker?.cancel();worker=null;handle?.let{iosOfflineFrame("close\n$it")};handle=null}
     fun start(manifest:String,index:Int){if(manifest.matches(Regex("[0-9a-f]{32}\\.m3u"))&&index in 0..47)launch(manifest,index)}
+    private val digest=Regex("[0-9a-f]{64}")
+    fun savedSets(after:String):IosOfflinePage?=runCatching{
+        require(available && (after.isEmpty()||digest.matches(after)))
+        val dir=requireNotNull(root)
+        if(!NSFileManager.defaultManager.fileExistsAtPath(dir))return@runCatching IosOfflinePage(emptyList(),false)
+        val ls=requireNotNull(iosOfflineFrame("lists1\n$dir\n$after")).lines()
+        require(ls.size in 1..25&&ls[0] in listOf("lists1 0","lists1 1"))
+        val cards=ls.drop(1).map{val a=it.split(' ');require(a.size==2 && digest.matches(a[0]) && a[0]>after);IosOfflineCard(a[0],a[1].toInt().also{n->require(n in 1..48)})}
+        require(cards.zipWithNext().all{(a,b)->a.id<b.id} && (ls[0]=="lists1 0" || cards.size==24))
+        IosOfflinePage(cards,ls[0]=="lists1 1")
+    }.getOrNull()
+    fun savedRows(id:String):List<IosOfflineRow>?=runCatching{
+        require(available&&digest.matches(id))
+        val ls=requireNotNull(iosOfflineFrame("rows1\n${requireNotNull(root)}\n$id")).lines()
+        require(ls.size in 2..49&&ls[0]=="rows1")
+        ls.drop(1).mapIndexed{i,line->val a=line.split(' ');require(a.size==3&&a[0].toInt()==i&&a[1].toInt() in 0..i&&a[2] in listOf("0","1"));IosOfflineRow(i,a[1].toInt(),a[2]=="1")}
+    }.getOrNull()
+    fun playSaved(id:String,index:Int):Boolean{
+        // Swift calls only after an explicit click; a missing set/track cannot retire active audio.
+        if(!digest.matches(id)||index !in 0..47||savedRows(id)?.getOrNull(index)?.ready!=true||controller?.privateModeAllowed()!=true)return false
+        launch(id,index,saved=true);return true
+    }
     fun resume(){launch(null,0)}
     var status:String="Idle";private set
-    private fun launch(manifest:String?,index:Int){
+    private fun launch(manifest:String?,index:Int,saved:Boolean=false){
         val native=controller?:return;val dir=root?:return
         if(!available||!native.privateModeAllowed()){status="Sharing or remote controls enabled";return}
         detach();val key=serial;status="Opening"
@@ -42,12 +64,13 @@ object IosRustOfflineBridge{
             var acquired:String?=null
             try{
                 val raw=withContext(NonCancellable+Dispatchers.Default){
-                    iosOfflineFrame(if(manifest==null)"restore\n$dir\n\n" else "start\n$dir\n$index\n$manifest")?.also{
+                    iosOfflineFrame(if(manifest==null)"restore\n$dir\n\n" else if(saved)"saved1\n$dir\n$index\n$manifest" else "start\n$dir\n$index\n$manifest")?.also{
                         acquired=it.substringBefore('\n').split(' ').getOrNull(1)
                     }
                 }?:error("private session unavailable")
                 check(key==serial&&native.privateModeAllowed())
                 val rows=raw.split('\n');val h=rows.first().split(' ');check(h.size==9 && h[0]=="v1")
+                check(digest.matches(h[8]) && (!saved || (h[8]==manifest && h[2].toInt()==index)))
                 val id=h[1];handle=id;var idx=h[2].toInt();val names=rows.drop(1);check(names.size==h[3].toInt() && names.size in 1..48 && idx in names.indices)
                 var g=h[4].toLong();val pos=h[5].toLong();val dur=h[6].toLong();val paused=h[7]=="1"
                 val songs=names.mapIndexed{i,name->require(name.matches(Regex("[a-f0-9]{64}\\.wav")));com.metrolist.shared.model.SongItem(PREFIX+name.removeSuffix(".wav"),"Offline track "+(i+1),null,emptyList(),null,isLocal=true,playlistOccurrenceId="native:${h[8]}:$i")}
@@ -70,3 +93,7 @@ object IosRustOfflineBridge{
     }
 }
 internal data class PrivateIosObservation(val index:Int,val duration:Long,val position:Long,val paused:Boolean)
+
+data class IosOfflineCard(val id:String,val count:Int)
+data class IosOfflinePage(val cards:List<IosOfflineCard>,val more:Boolean)
+data class IosOfflineRow(val occurrence:Int,val sameAs:Int,val ready:Boolean)
