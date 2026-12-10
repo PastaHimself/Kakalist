@@ -192,6 +192,7 @@ jobs:
           rustup toolchain install 1.89.0 --profile minimal --component clippy
           cargo +1.89.0 clippy --all-features --all-targets --locked -- -D warnings
           cargo +1.89.0 test --all-features --locked
+          cargo +1.89.0 run --release --locked --example evaluate_recommend
           cargo +1.89.0 build --locked --release --features room-library --bin kakalist
       - name: Full current-schema synthetic offline import, rollback and privacy
         run: python3 scripts/smoke_room.py target/release/kakalist

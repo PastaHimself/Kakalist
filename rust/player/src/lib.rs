@@ -32,3 +32,5 @@ pub mod room_sync;
 pub mod scrobble_policy;
 
 pub mod private_session;
+
+pub mod recommend;
