@@ -102,7 +102,7 @@ jobs:
     env:
       TARGET_API: ${{ matrix.api }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      PROBE_PHONE_RADIO: ${{ matrix.api == 35 && github.event.before == 'f64b1b3bcb7ae73838adf3fdebf712f6aca72aa0' }}
+      PROBE_PHONE_RADIO: ${{ matrix.api == 35 && github.event.before == '18891d1c72e7ba4e4e9fc8dbcaea3941a207c50f' }}
       CAPTURE_HOME_TRACE: ${{ matrix.api == 35 && github.event.before == 'f6e0c13a07a8b454ee3765c05d63289cbd77c8e7' }}
     needs: android-apks
     runs-on: ubuntu-24.04
@@ -309,7 +309,7 @@ jobs:
 
   isolated-home-apk:
     name: Verify isolated release-like Home on synthetic API35
-    if: github.event.before == 'f64b1b3bcb7ae73838adf3fdebf712f6aca72aa0'
+    if: github.event.before == '18891d1c72e7ba4e4e9fc8dbcaea3941a207c50f'
     needs: android-emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -426,6 +426,7 @@ jobs:
           adb shell cmd connectivity airplane-mode enable
           test "$(adb shell cmd connectivity airplane-mode | tr -d '\r')" = enabled
           test -z "$(adb shell pm list packages | tr -d '\r' | grep -Ex 'package:com.metrolist.music(\.benchmark|\.debug)?' || true)"
+          python3 -m unittest discover -s scripts/phone_perf -p test_scoped_crash.py
           adb install "$RUNNER_TEMP/isolated-home.apk"
           timeout 160 python3 scripts/phone_perf/smoke.py
       - name: Retain verified disposable development APK for one day only

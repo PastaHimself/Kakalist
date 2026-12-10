@@ -35,6 +35,8 @@ def flags(ns):
 
 def entry(shell):
     # Explicit -S does NOT clear or change private app data.
+    from scoped_crash import arm, report
+    uid=arm(shell)
     raw=shell("am","start","-S","-W","-n",PKG+"/"+FIXTURE)
     ok=bool(re.search(r"^Status:\s*ok\s*$",raw,re.M))
     resolved=activity("\n".join(l for l in raw.splitlines() if l.startswith("Activity:")))
@@ -58,11 +60,6 @@ def entry(shell):
             x,y,xx,yy=bounds(buttons[0]); shell("input","tap",str((x+xx)//2),str((y+yy)//2))
             return
         if window=="crash" or resumed=="crash" or (state.get("crash_title") and state.get("crash_copy")):
-            # Convert only a tightly allowlisted error taxonomy to booleans ON the emulator.
-            # No log message or stack is copied to the host or published.
-            bits={}
-            for name,pattern in (("class_missing","ClassNotFoundException|NoClassDefFoundError"),("security_exception","SecurityException"),("fixture_named","HomeFixtureActivity"),("resources_missing","Resources.NotFoundException")):
-                bits[name]=shell("if logcat -b crash -d -t 90 | grep -Eq '"+pattern+"'; then echo yes; else echo no; fi").strip()=="yes"
-            print("FIXTURE_ENTRY crash_hints=",bits,flush=True);break
+            report(shell,uid);break
         time.sleep(.5)
     raise ValueError("fixture not uniquely identified in its foreground window; no coordinate guess or fallback")
