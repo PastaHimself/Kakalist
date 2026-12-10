@@ -1,32 +1,22 @@
 <div style="display: flex; gap: 1rem;">
-  <img src="fastlane/metadata/android/en-US/images/icon.png" alt="Metrolist app icon" width="200" height="200" />
+  <img src="fastlane/metadata/android/en-US/images/icon.png" alt="Kakalist app icon" width="200" height="200" />
   <div>
-      <h1>Metrolist</h1>
+      <h1>Kakalist</h1>
       <h3>A Material Design YouTube Music client for Android, iOS and desktop</h3>
       <div style="display: flex; gap: 1rem;">
-        <a href="https://github.com/MetrolistGroup/Metrolist/releases"><img src="https://img.shields.io/github/v/release/MetrolistGroup/Metrolist?style=for-the-badge&labelColor=0d1117" alt="Latest release" /></a>
-        <a href="https://github.com/MetrolistGroup/Metrolist/blob/main/LICENSE"><img src="https://img.shields.io/github/license/MetrolistGroup/metrolist?style=for-the-badge&labelColor=0d1117" alt="License" /></a>
-        <a href="https://github.com/MetrolistGroup/Metrolist/releases"><img src="https://img.shields.io/github/downloads/MetrolistGroup/Metrolist/total?style=for-the-badge&labelColor=0d1117" alt="Downloads" /></a>
+        <a href="https://github.com/PastaHimself/Kakalist/releases"><img src="https://img.shields.io/github/v/release/PastaHimself/Kakalist?style=for-the-badge&labelColor=0d1117" alt="Latest release" /></a>
+        <a href="https://github.com/PastaHimself/Kakalist/blob/main/LICENSE"><img src="https://img.shields.io/github/license/PastaHimself/Kakalist?style=for-the-badge&labelColor=0d1117" alt="License" /></a>
+        <a href="https://github.com/PastaHimself/Kakalist/releases"><img src="https://img.shields.io/github/downloads/PastaHimself/Kakalist/total?style=for-the-badge&labelColor=0d1117" alt="Downloads" /></a>
       </div>
   </div>
 </div>
 
 <br>
 
-<div style="display: flex; gap: 0.5rem; align-items: center;">
-  <a href="https://www.blacksmith.sh"><img src="assets/blacksmith-powered.svg" alt="CI powered by Blacksmith" height="32" /></a>
-  <a href="https://app.greptile.com/signup?ref=MTM4MzkwOjA5NzYwNWQ3LTcxMjEtNDFhZS04MzRkLTExOTNiNGYzYWRkYQ=="><img src="assets/greptile-powered.svg" alt="Reviews powered by Greptile" height="32" /></a>
-  <br>
-  <a href="https://dsc.gg/metrolist"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" height="32" /></a>
-  <a href="https://t.me/metrolistapp"><img src="https://img.shields.io/badge/Telegram-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram" height="32" /></a>
-</div>
-
-<br>
-
 > [!WARNING]
 > <details>
->   <summary>The use of Metrolist to access YouTube Music may violate YouTube's Terms of Service.</summary>
->   <p>You use Metrolist at your own risk. You are solely responsible for any consequences. Metrolist's contributors are not liable for damages, claims or actions against your account. We have received no reports of bans or restrictions for using Metrolist, but that does not guarantee your account's safety.</p>
+>   <summary>The use of Kakalist to access YouTube Music may violate YouTube's Terms of Service.</summary>
+>   <p>You use Kakalist at your own risk. You are solely responsible for any consequences. Kakalist's contributors are not liable for damages, claims or actions against your account. There have been no reports of bans or restrictions for clients of this kind, but that does not guarantee your account's safety.</p>
 > </details>
 >
 > YouTube Music is region-restricted. If the service is unavailable in your region, you need a [VPN or proxy in a supported region](https://one.one.one.one/) to use the app. [Changing your DNS](https://developers.cloudflare.com/1.1.1.1/setup/) can bypass some blocks.
@@ -49,9 +39,7 @@ DO NOT REMOVE THIS SECTION, I WANT TO ADD IT LATER!!!
 </div>
 -->
 
-<div align="center">
-<h1>Features</h1>
-</div>
+## Features
 
 - YouTube Music playback with or without signing in
 - Android 7+, iOS 15+, Windows 10+, macOS 15+ and Linux support
@@ -70,140 +58,39 @@ DO NOT REMOVE THIS SECTION, I WANT TO ADD IT LATER!!!
 - Player, thumbnail, miniplayer and background styles
 - Custom fonts and app icons
 
-> [!TIP]
-> <p>See the <a href="https://metrolist.cc/#faq">FAQ</a> for common questions.</p>
+## Install
 
-<br>
+Releases are built from this repository and attached to the [releases page](https://github.com/PastaHimself/Kakalist/releases). Each release carries the Android APK, the iOS IPA and the desktop packages.
 
-<div align="center">
+Setup guides: [Android](docs/install/android.md) · [iOS](docs/install/ios.md) · [Windows](docs/install/windows.md) · [macOS](docs/install/macos.md) · [Linux](docs/install/linux.md)
 
-<h1><a id="download-now"></a>Download now</h1>
+Android builds keep the package id `com.metrolist.music`, so they install over an existing Metrolist install of the same signing key.
 
-<p>Setup guides: <a href="docs/install/android.md">Android</a> · <a href="docs/install/ios.md">iOS</a> · <a href="docs/install/windows.md">Windows</a> · <a href="docs/install/macos.md">macOS</a> · <a href="docs/install/linux.md">Linux</a></p>
+## Build from source
 
-<h3>Android</h3>
-<p><sub>Android 7+ · updates itself from inside the app</sub></p>
-<p>
-  <a href="https://github.com/MetrolistGroup/Metrolist/releases/latest/download/Metrolist.apk"><img alt="Download the stable Android APK" src="assets/badges/platform/android-stable.svg"></a>
-  <a href="https://github.com/MetrolistGroup/Metrolist/releases/download/nightly/Metrolist.apk"><img alt="Download the nightly Android APK" src="assets/badges/platform/android-nightly.svg"></a>
-</p>
-<p>
-  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/MetrolistGroup/Metrolist/"><img alt="Add Metrolist to Obtainium" src="assets/badges/platform/store-obtainium.svg"></a>
-  <a href="https://apt.izzysoft.de/fdroid/index/apk/com.metrolist.music"><img alt="Get Metrolist from IzzyOnDroid" src="assets/badges/platform/store-izzyondroid.svg"></a>
-  <a href="https://www.openapk.net/metrolist/com.metrolist.music/"><img alt="Get Metrolist on OpenAPK" src="assets/badges/platform/store-openapk.svg"></a>
-</p>
-
-<h3>iOS</h3>
-<p><sub>iPhone and iPad · iOS 15+ · sideload with AltStore, SideStore, TrollStore or Sideloadly</sub></p>
-<p>
-  <a href="https://github.com/MetrolistGroup/Metrolist/releases/latest/download/Metrolist.ipa"><img alt="Download the iOS IPA" src="assets/badges/platform/ios-ipa.svg"></a>
-</p>
-<p><sub>For updates, add the <a href="https://github.com/MetrolistGroup/Metrolist/releases/latest/download/metrolist-altstore.json">AltStore and SideStore source</a></sub></p>
-
-<h3>Windows</h3>
-<p><sub>Windows 10+</sub></p>
-<p>
-  <a href="https://github.com/MetrolistGroup/Metrolist/releases/latest"><img alt="Download the Windows x64 installer" src="assets/badges/platform/windows-installer.svg"></a>
-  <a href="https://github.com/MetrolistGroup/Metrolist/releases/latest/download/Metrolist-Desktop-windows.zip"><img alt="Download the portable Windows x64 ZIP" src="assets/badges/platform/windows-portable.svg"></a>
-  <a href="https://github.com/MetrolistGroup/Metrolist/releases/latest"><img alt="Download the portable Windows ARM64 ZIP" src="assets/badges/platform/windows-arm64.svg"></a>
-</p>
-<p><b>Scoop</b></p>
-
-```powershell
-scoop bucket add metrolist https://github.com/MetrolistGroup/scoop-bucket
-scoop install metrolist/metrolist
-```
-
-<h3>macOS</h3>
-<p><sub>macOS 15+ · unsigned, so you need to trust it on first launch</sub></p>
-<p>
-  <a href="https://github.com/MetrolistGroup/Metrolist/releases/latest"><img alt="Download the macOS DMG for Apple silicon" src="assets/badges/platform/macos-apple-silicon.svg"></a>
-  <a href="https://github.com/MetrolistGroup/Metrolist/releases/latest"><img alt="Download the macOS DMG for Intel" src="assets/badges/platform/macos-intel.svg"></a>
-</p>
-<p><b>Homebrew</b></p>
+You need a JDK 21 and the Android SDK. `make deps` installs both through SDKMAN and `sdkmanager`. See [development.md](docs/development.md) for the full setup and the code map.
 
 ```sh
-brew trust metrolistgroup/tap
-brew install --cask metrolistgroup/tap/metrolist
-brew install metrolistgroup/tap/metrolist
+./gradlew :androidApp:assembleDebug
+./gradlew :desktopApp:build
+make ios-build
 ```
 
-<h3>Linux</h3>
-<p><sub>glibc · x86_64 and ARM64</sub></p>
-<p>
-  <a href="https://github.com/MetrolistGroup/Metrolist/releases/latest"><img alt="Download the Linux AppImage" src="assets/badges/platform/linux-appimage.svg"></a>
-</p>
-<p><b>Flatpak</b> <sub>from <a href="https://flatpark.org/apps/com.metrolist.desktop/">flatpark</a></sub></p>
+`make help` lists the packaging targets, including the AppImage, Flatpak and AUR builds in `Makefile`.
 
-```sh
-flatpak install https://dl.flatpark.org/com.metrolist.desktop.flatpakref
-```
+## Translations
 
-<p><b>Arch Linux</b> <sub>community <a href="https://aur.archlinux.org/packages/metrolist-desktop-bin">AUR package</a>, x86_64 only</sub></p>
+String catalogs live in `shared/src/commonMain/composeResources/values*/strings.xml`; Android and desktop both read from them. English belongs in `values/`, and the existing locale catalogs were contributed to the upstream project through [Weblate](https://hosted.weblate.org/engage/metrolist/). See [strings.md](docs/strings.md) before you touch a catalog.
 
-```sh
-yay -S metrolist-desktop-bin
-```
+## Contributing
 
-<p><b>Nix</b></p>
+To contribute code, start with the [developer docs](docs/README.md) and [AGENTS.md](AGENTS.md). Each pull request should cover one task, and `make lint` and `make test` should pass before you open it.
 
-```sh
-nix profile install github:MetrolistGroup/Metrolist
-```
+Kakalist is a fork of [Metrolist](https://github.com/MetrolistGroup/Metrolist) and follows the same layout: `androidApp`, `desktopApp`, `iosApp` and `shared`, plus the protobuf and decoder modules. Changes that belong to the upstream project are better sent upstream.
 
-<p><b>Homebrew</b></p>
+## Special thanks
 
-```sh
-brew trust metrolistgroup/tap
-brew install --cask metrolistgroup/tap/metrolist
-brew install metrolistgroup/tap/metrolist
-```
-
-</div>
-
-<br>
-
-<div align="center">
-
-<h1><a id="support-the-project"></a>Support the project</h1>
-
-Metrolist is free and open-source. Donations support its development.
-
-<p>
-  <a href="https://github.com/sponsors/nyxiereal">
-    <img src="https://img.shields.io/badge/Sponsor-nyxiereal-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor nyxiereal" />
-  </a>
-  <a href="https://www.buymeacoffee.com/mostafaalagamy">
-    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-mostafaalagamy-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee" />
-  </a>
-  <a href="https://github.com/sponsors/l6t9">
-    <img src="https://img.shields.io/badge/Sponsor-l6t9-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor l6t9" />
-  </a>
-  <a href="https://github.com/sponsors/adrielggmotion">
-    <img src="https://img.shields.io/badge/Sponsor-adrielggmotion-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor adrielggmotion" />
-  </a>
-</p>
-
-<details>
-  <summary>Donate Monero to Mostafa Alagamy</summary>
-  <p>
-    <img src="assets/XMR.png" alt="Monero QR code" width="150" />
-  </p>
-
-```text
-44XjSELSWcgJTZiCKzjpCQWyXhokrH9RqH3rpp35FkSKi57T25hniHWHQNhLeXyFn3DDYqufmfRB1iEtENerZpJc7xJCcqt
-```
-
-</details>
-</div>
-
-<br>
-
-<div align="center">
-
-<h1>Special thanks</h1>
-
-Metrolist uses these projects and services.
+Kakalist uses these projects and services.
 
 <table>
   <thead>
@@ -229,42 +116,18 @@ Metrolist uses these projects and services.
       <td align="center"><a href="https://github.com/MetrolistGroup/metroserver">metroserver</a></td>
       <td>Listen Together real-time synchronization backend</td>
     </tr>
-    <tr>
-      <td align="center"><a href="https://www.blacksmith.sh">Blacksmith</a></td>
-      <td>GitHub Actions runners for CI</td>
-    </tr>
-    <tr>
-      <td align="center"><a href="https://app.greptile.com/signup?ref=MTM4MzkwOjA5NzYwNWQ3LTcxMjEtNDFhZS04MzRkLTExOTNiNGYzYWRkYQ==">Greptile</a></td>
-      <td>AI code review on pull requests</td>
-    </tr>
   </tbody>
 </table>
-</div>
 
 <br>
 
-<div align="center">
+## Contributors
 
-<h1><a id="translations"></a>Translations</h1>
-
-[![Translation status](https://img.shields.io/weblate/progress/metrolist?style=for-the-badge&labelColor=0d1117)](https://hosted.weblate.org/engage/metrolist/)
-
-<p>We use Weblate to translate Metrolist. <a href="https://hosted.weblate.org/projects/Metrolist/">Contribute a translation</a>.</p>
-
-<a href="https://hosted.weblate.org/projects/Metrolist/">
-  <img src="https://hosted.weblate.org/widget/Metrolist/horizontal-auto.svg" alt="Translation status" />
+<a href="https://github.com/PastaHimself/Kakalist/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=PastaHimself/Kakalist" alt="Contributors" />
 </a>
-</div>
 
-<br>
-
-<div align="center">
-<h1>Contributors</h1>
-<p>To contribute code, start with the <a href="docs/README.md">developer docs</a>.</p>
-<a href="https://github.com/MetrolistGroup/Metrolist/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=MetrolistGroup/Metrolist" alt="Contributors" />
-</a>
-</div>
+Kakalist is maintained by [PastaHimself](https://github.com/PastaHimself). It is a fork of Metrolist, built by [the Metrolist development team](https://github.com/MetrolistGroup) and released under the [GPL-3.0](LICENSE).
 
 <br>
 
@@ -277,8 +140,6 @@ Metrolist uses these projects and services.
 <br/>
 
 <div align="center">
-
-**Developed by [the Metrolist development team](https://github.com/MetrolistGroup)**
 
 **This project stands with Palestine 🇵🇸**
 
