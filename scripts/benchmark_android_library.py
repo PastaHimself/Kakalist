@@ -79,12 +79,31 @@ def label_pattern(node, expr):
 
 def wait_for(shell, package, lookup):
     end = time.monotonic() + 30
+    attempts = transient = 0
+    app_nodes = scrollables = bench_tracks = bench_shelves = other_windows = 0
     while time.monotonic() < end:
-        found = lookup(nodes(tree(shell), package))
+        attempts += 1
+        try:
+            hierarchy = tree(shell)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError, ValueError):
+            # UI Automator can return success without writing its file during a window transition.
+            transient += 1
+            time.sleep(0.25)
+            continue
+        ns = nodes(hierarchy, package)
+        app_nodes = len(ns)
+        other_windows = int(any(n.get("package") not in (package, None) for n in hierarchy.iter("node")))
+        scrollables = sum(n.get("scrollable") == "true" for n in ns)
+        labels = [" ".join(n.get(k, "") for k in ("text","content-desc")) for n in ns]
+        bench_tracks = sum("Bench track " in label for label in labels)
+        bench_shelves = sum("Bench shelf " in label for label in labels)
+        found = lookup(ns)
         if found is not None:
             return found
         time.sleep(0.15)
-    raise ValueError("Expected app control did not appear; verify build, timing and English locale")
+    # Counts and booleans only: never print accessibility text, UI XML or account data.
+    raise ValueError(f"Expected control {lookup.__name__} absent: {attempts=} {transient=} "
+                     f"{app_nodes=} {scrollables=} {bench_tracks=} {bench_shelves=} {other_windows=}")
 
 
 def tap(shell, package, pattern):

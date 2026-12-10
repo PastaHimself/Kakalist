@@ -33,6 +33,9 @@ class HomeMenuPerfFixture {
             check(!app.recovery.isRecovering && app.infrastructureReady)
             if (!app.onboardingManager.isComplete) app.completeOnboarding(sendCrashReports = false)
         }
+        // Match HomeViewModel initialization on the subsequent fresh process, without networking.
+        // Never derive a fixture key from a transient, pre-restore InnerTube session.
+        AuthManager().restorePersistedSession()
         val tube = GlobalYouTube.innerTube
         val snapshot = tube.sessionSnapshot()
         // Use the real internal cache key without making it part of the production public API.
