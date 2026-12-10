@@ -135,7 +135,7 @@ class RustLocalMediaSessionAndroidTest {
             control = c
             val pass=InstrumentationRegistry.getArguments().getString("sessionPass")
             if(pass=="save" || pass=="restore"){
-                val root=RustOfflineCopies.root(context);val resume=pass=="restore";check(!c.isPlaying)
+                val root=RustOfflineCopies.root(context);val resume=pass=="restore";check(main{!c.isPlaying})
                 val manifest=if(!resume){
                     check(!root.exists())
                     val origin=File(context.cacheDir,"images").apply{mkdirs()}.resolve("private-session-generated.wav")
