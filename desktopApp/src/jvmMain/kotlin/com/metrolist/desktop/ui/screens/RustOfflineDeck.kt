@@ -82,18 +82,31 @@ internal class OfflineDeckWindow(
     val attachLyrics=JButton("Attach lyrics (.lrc)");val importButton=JButton("Import M3U");val open=JButton("Open playlist");val start=JButton("Play selected track")
     val rememberPlayback=JCheckBox("Save listening position (Rust)",false)
     val resumeSaved=JButton("Resume saved")
+    val showArchived=JToggleButton("Archived playlists")
+    val moveSnapshot=JButton("Archive selected")
     private var active:DesktopOfflineSession?=null
     private val work=Executors.newSingleThreadExecutor{r->Thread(r,"local-playlist-library").apply{isDaemon=true}}
     private var task:Future<*>?=null;private var generation=0;private var ids=emptyList<String>();private var snapshot:String?=null
     init{
         check(SwingUtilities.isEventDispatchThread());window.defaultCloseOperation=WindowConstants.DISPOSE_ON_CLOSE
         for(l in listOf(choices,tracks)){l.selectionMode=ListSelectionModel.SINGLE_SELECTION;l.cellRenderer=DefaultListCellRenderer().apply{putClientProperty("html.disable",true)}}
-        val controls=JPanel();listOf(importButton,open,start,attachLyrics,rememberPlayback,resumeSaved).forEach(controls::add);window.add(status,BorderLayout.NORTH)
+        val controls=JPanel();listOf(importButton,open,start,attachLyrics,rememberPlayback,resumeSaved).forEach(controls::add);val heading=JPanel(BorderLayout());heading.add(status,BorderLayout.CENTER)
+        val management=JPanel();management.add(showArchived);management.add(moveSnapshot);heading.add(management,BorderLayout.EAST)
+        window.add(heading,BorderLayout.NORTH)
         window.add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT,JScrollPane(choices),JScrollPane(tracks)),BorderLayout.CENTER);window.add(controls,BorderLayout.SOUTH)
         window.setSize(980,360);window.setLocationRelativeTo(owner)
-        choices.addListSelectionListener{open.isEnabled=choices.selectedIndex in ids.indices}
+        choices.addListSelectionListener{
+            val selected=choices.selectedIndex in ids.indices
+            open.isEnabled=selected&&!showArchived.isSelected;moveSnapshot.isEnabled=selected
+        }
+        showArchived.addActionListener{refresh()}
+        moveSnapshot.addActionListener{
+            val id=ids.getOrNull(choices.selectedIndex)?:return@addActionListener
+            val archived=showArchived.isSelected
+            run({deck.call(if(archived)"restore" else "archive",id);deck.call(if(archived)"archived" else "list")}){showList(it)}
+        }
         tracks.addListSelectionListener{start.isEnabled=snapshot!=null && tracks.selectedIndex>=0;attachLyrics.isEnabled=start.isEnabled}
-        importButton.addActionListener {val path=choose(window)?:return@addActionListener;run({deck.call("import",path.toAbsolutePath().toString());deck.call("list")}){showList(it)}}
+        importButton.addActionListener {val path=choose(window)?:return@addActionListener;showArchived.isSelected=false;run({deck.call("import",path.toAbsolutePath().toString());deck.call("list")}){showList(it)}}
         open.addActionListener {val id=ids.getOrNull(choices.selectedIndex)?:return@addActionListener;run({deck.call("tracks",id)}){obj->
             val data=obj.getValue("rows").jsonArray;snapshot=id;tracks.setListData(data.map{r->val v=r.jsonObject;v.getValue("title").jsonPrimitive.content+if(v.getValue("available").jsonPrimitive.boolean)"" else " (unavailable)"}.toTypedArray());status.text="${data.size} tracks"
         }}
@@ -134,17 +147,18 @@ internal class OfflineDeckWindow(
             }
         }
     }
-    fun show(){window.isVisible=true;run({deck.call("list")}){showList(it)}}
+    fun show(){window.isVisible=true;refresh()}
+    private fun refresh(){val op=if(showArchived.isSelected)"archived" else "list";run({deck.call(op)}){showList(it)}}
     private fun showList(obj:JsonObject){
         val rows=obj.getValue("rows").jsonArray;ids=rows.map{it.jsonArray[0].jsonPrimitive.content};choices.setListData(rows.map{it.jsonArray[1].jsonPrimitive.content}.toTypedArray())
-        snapshot=null;tracks.setListData(emptyArray<String>());status.text="${ids.size} saved playlists"+if(obj.getValue("warnings").jsonPrimitive.int>0)" (some snapshots unreadable)" else ""
+        snapshot=null;tracks.setListData(emptyArray<String>());moveSnapshot.text=if(showArchived.isSelected)"Restore selected" else "Archive selected";status.text="${ids.size} "+(if(showArchived.isSelected)"archived playlists" else "saved playlists")+if(obj.getValue("warnings").jsonPrimitive.int>0)" (some snapshots unreadable)" else ""
     }
     private fun <T> run(load:()->T,show:(T)->Unit){
-        val token=++generation;task?.cancel(true);status.text="Loading…";start.isEnabled=false;attachLyrics.isEnabled=false;open.isEnabled=false;importButton.isEnabled=false
+        val token=++generation;task?.cancel(true);status.text="Loading…";start.isEnabled=false;attachLyrics.isEnabled=false;open.isEnabled=false;importButton.isEnabled=false;showArchived.isEnabled=false;moveSnapshot.isEnabled=false
         task=work.submit{val result=runCatching(load);SwingUtilities.invokeLater{
             if(token!=generation||!window.isDisplayable)return@invokeLater
-            if(result.mapCatching(show).isFailure)status.text="Cannot complete this action. Check local audio files and playback mode."
-            importButton.isEnabled=true;open.isEnabled=choices.selectedIndex in ids.indices;start.isEnabled=snapshot!=null && tracks.selectedIndex>=0;attachLyrics.isEnabled=start.isEnabled
+            if(result.mapCatching(show).isFailure)status.text="Cannot complete this action. Check local files, conflicting snapshots, or close the saved playback session."
+            importButton.isEnabled=true;showArchived.isEnabled=true;moveSnapshot.isEnabled=choices.selectedIndex in ids.indices;open.isEnabled=moveSnapshot.isEnabled&&!showArchived.isSelected;start.isEnabled=snapshot!=null && tracks.selectedIndex>=0;attachLyrics.isEnabled=start.isEnabled
         }}
     }
 }

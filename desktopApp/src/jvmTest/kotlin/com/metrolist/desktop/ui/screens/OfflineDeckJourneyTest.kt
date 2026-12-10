@@ -37,7 +37,13 @@ class OfflineDeckJourneyTest {
         var ui=open()
         try{
             waitFor{ui.status.text=="0 saved playlists"};edt{ui.importButton.doClick()};waitFor{ui.status.text=="1 saved playlists"};edt{ui.window.dispose()}
-            Files.delete(list);ui=open();waitFor{ui.choices.model.size==1};edt{ui.choices.selectedIndex=0;ui.open.doClick()}
+            Files.delete(list);ui=open();waitFor{ui.choices.model.size==1}
+            edt{ui.choices.selectedIndex=0;ui.moveSnapshot.doClick()};waitFor{ui.status.text=="0 saved playlists"}
+            edt{ui.window.dispose()};ui=open();waitFor{ui.status.text=="0 saved playlists"}
+            edt{ui.showArchived.doClick()};waitFor{ui.status.text=="1 archived playlists"}
+            edt{ui.choices.selectedIndex=0;assertFalse(ui.open.isEnabled);ui.moveSnapshot.doClick()};waitFor{ui.status.text=="0 archived playlists"}
+            edt{ui.showArchived.doClick()};waitFor{ui.status.text=="1 saved playlists"}
+            edt{ui.choices.selectedIndex=0;ui.open.doClick()}
             waitFor{ui.tracks.model.size==3};edt{ui.tracks.selectedIndex=2;ui.start.doClick()};waitFor{captured.get()!=null}
             val q=captured.get();assertEquals(2,q.index);assertEquals(listOf("One","Two","One again"),q.songs.map{it.title});assertEquals(q.songs[0].id,q.songs[2].id);assertNotEquals(q.songs[0].playlistOccurrenceId,q.songs[2].playlistOccurrenceId)
             assertTrue(q.songs.all{it.isLocal && it.endpointParams==null && !it.id.contains(dir.toString())})

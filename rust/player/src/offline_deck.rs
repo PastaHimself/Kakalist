@@ -54,8 +54,20 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
     let value = q["value"].as_str().ok_or("invalid value")?;
     let result = match q["op"].as_str() {
         Some("lyrics") => json!({"v":1,"rows":offline_lrc::read(Path::new(value))?}),
-        Some("list") if value.is_empty() => {
-            let index = lib.list()?;
+        Some(op @ ("archive" | "restore")) => {
+            if op == "archive" {
+                lib.archive(value)?
+            } else {
+                lib.restore_archived(value)?
+            }
+            json!({"v":1,"id":value})
+        }
+        Some(op @ ("list" | "archived")) if value.is_empty() => {
+            let index = if op == "list" {
+                lib.list()?
+            } else {
+                lib.archived()?
+            };
             if index.entries.len() > LIMIT {
                 return Err("too many snapshots".into());
             }

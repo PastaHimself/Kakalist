@@ -94,6 +94,11 @@ def smoke(archive,exe,with_audio):
             if chan.poll() is None: chan.kill();chan.wait()
         state=go('bridge-app-session-v1',input=b'restore\nclose\n').splitlines()[0].split()
         assert state[:8]==['v1',sid,'2','3','1','3200','10000','1'],state
+        go('library','archive',sid)
+        assert sid in go('library','archived') and sid not in go('library','list')
+        go('bridge-app-session-v1',input=b'restore\nclose\n',ok=False)
+        go('library','restore',sid)
+        assert go('bridge-app-session-v1',input=b'restore\nclose\n').splitlines()[0].split()[:8]==state[:8]
         audio.unlink()
         go('library','play',sid,ok=False)
         go('bridge-app-session-v1',input=b'restore\nclose\n',ok=False)

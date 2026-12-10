@@ -28,6 +28,9 @@ jobs:
           rustup toolchain install 1.85.1 --profile minimal
           cargo +1.85.1 test --locked --package kakalist-player
           cargo +1.85.1 build --locked --release --bin kakalist
+      - name: Prepare two hash-verified Windows decoder test tools (runner-local only)
+        if: runner.os == 'Windows'
+        run: python rust/player/scripts/prepare_windows_test_audio.py
       - name: Exercise the unpacked binary in two fresh processes, without touching user data
         shell: bash
         run: |
@@ -36,7 +39,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; bin+=.exe; fi
           opts=()
           # Platform-native audio is independently reported, never inferred from a green packaging check.
-          if command -v ffprobe && command -v ffplay; then opts+=(--audio); fi
+          if [[ "$RUNNER_OS" == Windows ]]; then opts+=(--audio); elif command -v ffprobe && command -v ffplay; then opts+=(--audio); fi
           "$py" rust/player/scripts/package_portable_cli.py "$bin" dist-rust-dev "$(git rev-parse HEAD)" "${opts[@]}"
       - name: Run original Kotlin desktop import client against extracted native binary
         shell: bash

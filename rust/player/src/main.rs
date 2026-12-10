@@ -9,6 +9,7 @@ use std::process::ExitCode;
 
 const HELP: &str = "Kakalist native offline playlist player
   kakalist library list | import PLAYLIST | inspect ID | play ID [--start N] | export ID NEW_FILE
+  kakalist library archive ID | archived | restore ID
   kakalist library room import NAME EXPORTED_ROOM_DB | list | playlists NAME | tracks NAME PLAYLIST_ID
   kakalist library room albums NAME | album-tracks NAME ALBUM_ID | song-artists NAME SONG_ID
   kakalist inspect PLAYLIST
@@ -138,8 +139,24 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
             return Err("rebuild the CLI with --features room-library".into());
         }
         match (args.get(1).and_then(|v| v.to_str()), args.len()) {
-            (Some("list"), 2) => {
-                let ix = lib.list().map_err(|e| e.to_string())?;
+            (Some(op @ ("archive" | "restore")), 3) => {
+                let id = args[2].to_str().ok_or("invalid ID")?;
+                if op == "archive" {
+                    lib.archive(id)
+                } else {
+                    lib.restore_archived(id)
+                }
+                .map_err(|e| e.to_string())?;
+                println!("{op} completed: {id}");
+                return Ok(());
+            }
+            (Some(op @ ("list" | "archived")), 2) => {
+                let ix = (if op == "archived" {
+                    lib.archived()
+                } else {
+                    lib.list()
+                })
+                .map_err(|e| e.to_string())?;
                 for e in ix.entries {
                     println!("{}\t{}\t{}", e.id, e.name().escape_debug(), e.tracks);
                 }

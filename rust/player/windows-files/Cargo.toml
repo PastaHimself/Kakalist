@@ -1,0 +1,10 @@
+[package]
+name = "kakalist-windows-files"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+license = "GPL-3.0-only"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = {version = "=0.61.2", features = ["Win32_Storage_FileSystem"]}

@@ -89,8 +89,8 @@ impl Cursor {
         Ok(())
     }
 }
-fn lock(dir: &Path) -> io::Result<File> {
-    let p = dir.join("player-session.lock");
+pub(super) fn lease(dir: &Path, name: &str) -> io::Result<File> {
+    let p = dir.join(name);
     if p.try_exists()? {
         let _ = checked_file(&p)?;
     }
@@ -109,12 +109,8 @@ fn lock(dir: &Path) -> io::Result<File> {
     }
     let f = op.open(p)?;
     #[cfg(unix)]
-    rustix::fs::flock(&f, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(|_| {
-        io::Error::new(
-            io::ErrorKind::WouldBlock,
-            "another player owns this profile",
-        )
-    })?;
+    rustix::fs::flock(&f, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+        .map_err(io::Error::from)?;
     Ok(f)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,7 +141,7 @@ impl ApplicationSessionV1 {
     }
     fn make(lib: &Library, start: Option<(&str, usize)>) -> io::Result<Self> {
         let root = lib.root.clone();
-        let lease = lock(&root)?;
+        let lease = lease(&root, "player-session.lock")?;
         let old = match Cursor::read(&root.join(FILE)) {
             Ok(x) => Some(x),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,

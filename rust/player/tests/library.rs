@@ -56,7 +56,13 @@ fn persistent_atomic_snapshots() {
     fs::write(&src, [0xff, 0xfe, 0x25]).unwrap();
     assert!(lib.import(&src).is_err());
     assert_eq!(bytes, fs::read(&snapshot).unwrap());
-    assert_eq!(fs::read_dir(t.0.join("private")).unwrap().count(), 1);
+    let names: Vec<_> = fs::read_dir(t.0.join("private"))
+        .unwrap()
+        .map(|x| x.unwrap().file_name())
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.iter().any(|x| x == "catalog-writer-v1.lock"));
+    assert!(names.iter().any(|x| x == snapshot.file_name().unwrap()));
     fs::write(&src, b"second.wav\n").unwrap();
     let second = lib.import(&src).unwrap();
     assert!(second.replaced);
@@ -166,4 +172,100 @@ fn readers_see_whole_snapshots_while_an_import_replaces_them() {
             read.join().unwrap();
         });
     }
+}
+
+#[test]
+fn reversible_archive_preserves_duplicate_resume_after_restart_and_refuses_collision() {
+    use kakalist_player::library::app_session::ApplicationSessionV1;
+    let t = Tmp::new();
+    let lib = library(&t.0);
+    let src = t.0.join("mix.m3u");
+    let audio = t.0.join("piece.wav");
+    let room = t.0.join("Room.db");
+    fs::write(&src, b"piece.wav\npiece.wav\npiece.wav\n").unwrap();
+    fs::write(&audio, b"original controlled media").unwrap();
+    fs::write(&room, b"untouched Room sentinel").unwrap();
+    let id = lib.import(&src).unwrap().entry.id;
+    let root = t.0.join("private");
+    {
+        let mut session = ApplicationSessionV1::start(&lib, &id, 2).unwrap();
+        assert!(session.open(1, 12000));
+        session.set_paused(1, true);
+        session.observed(1, 3456).unwrap();
+        assert!(lib.archive(&id).is_err());
+        session.flush().unwrap();
+    }
+    let expected = fs::read(root.join(format!("{id}.kkl"))).unwrap();
+    let run = |op: &str, value: Option<&str>| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_kakalist"));
+        c.env("KAKALIST_LIBRARY_DIR", &root).args(["library", op]);
+        if let Some(v) = value {
+            c.arg(v);
+        }
+        c.output().unwrap()
+    };
+    assert!(run("archive", Some(&id)).status.success());
+    assert!(lib.list().unwrap().entries.is_empty());
+    assert!(!run("archive", Some(&id)).status.success());
+    assert!(String::from_utf8(run("archived", None).stdout)
+        .unwrap()
+        .contains(&id));
+    assert!(lib.import(&src).is_err());
+    assert!(ApplicationSessionV1::restore(&lib).is_err());
+    let active = root.join(format!("{id}.kkl"));
+    fs::write(&active, b"conflicting copy").unwrap();
+    assert!(!run("restore", Some(&id)).status.success());
+    assert_eq!(fs::read(&active).unwrap(), b"conflicting copy");
+    fs::remove_file(&active).unwrap();
+    assert!(run("restore", Some(&id)).status.success());
+    assert_eq!(expected, fs::read(active).unwrap());
+    let session = ApplicationSessionV1::restore(&lib).unwrap();
+    assert_eq!(session.index(), 2);
+    let pos = session.resume_point().unwrap();
+    assert_eq!(pos.position_ms, 3456);
+    assert!(pos.paused);
+    assert_eq!(fs::read(src).unwrap(), b"piece.wav\npiece.wav\npiece.wav\n");
+    assert_eq!(fs::read(audio).unwrap(), b"original controlled media");
+    assert_eq!(fs::read(room).unwrap(), b"untouched Room sentinel");
+    assert!(lib.archive("../Room.db").is_err());
+    assert!(lib.restore_archived("oops").is_err());
+}
+
+#[test]
+fn archive_names_are_by_source_and_private_trash_rejects_links() {
+    let t = Tmp::new();
+    let lib = library(&t.0);
+    let mut ids = vec![];
+    for dir in ["east", "west"] {
+        let d = t.0.join(dir);
+        fs::create_dir(&d).unwrap();
+        let src = d.join("Mix.m3u");
+        fs::write(&src, "x\nx\n").unwrap();
+        ids.push(lib.import(&src).unwrap().entry.id);
+    }
+    assert_ne!(ids[0], ids[1]);
+    let root = t.0.join("private");
+    let trash = root.join("archived-snapshots-v1");
+    #[cfg(unix)]
+    {
+        let other = t.0.join("outsider");
+        fs::create_dir(&other).unwrap();
+        std::os::unix::fs::symlink(&other, &trash).unwrap();
+        assert!(lib.archive(&ids[0]).is_err());
+        assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
+        fs::remove_file(&trash).unwrap();
+    }
+    for id in &ids {
+        lib.archive(id).unwrap();
+    }
+    assert_eq!(lib.archived().unwrap().entries.len(), 2);
+    lib.restore_archived(&ids[1]).unwrap();
+    assert_eq!(lib.list().unwrap().entries[0].id, ids[1]);
+    assert_eq!(lib.archived().unwrap().entries[0].id, ids[0]);
+    let archive = trash.join(format!("{}.kkl", ids[0]));
+    let mut corrupt = fs::read(&archive).unwrap();
+    corrupt[11] = 3;
+    fs::write(&archive, &corrupt).unwrap();
+    assert!(lib.restore_archived(&ids[0]).is_err());
+    assert_eq!(fs::read(archive).unwrap(), corrupt);
 }

@@ -32,6 +32,9 @@ sha2 = "0.10.9"
 x11rb = { version = "0.13.2", optional = true }
 swash = { version = "=0.2.10", default-features = false, features = ["std", "scale", "render"], optional = true }
 
+[target.'cfg(windows)'.dependencies]
+kakalist-windows-files = { path = "windows-files" }
+
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["process","fs"] }
 
@@ -49,6 +52,6 @@ name = "search_pages_fixture"
 required-features = ["native-http"]
 
 [workspace]
-members = ["jni", "capi"]
+members = ["jni", "capi", "windows-files"]
 default-members = ["."]
 resolver = "2"

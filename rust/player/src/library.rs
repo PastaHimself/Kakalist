@@ -1,5 +1,6 @@
 //! Private versioned snapshots; the original playlist and the legacy Room database are never written.
 pub mod app_session;
+mod archive;
 pub mod session_host;
 use crate::playlist::{Playlist, MAX_CHARACTERS, MAX_TRACKS};
 use sha2::{Digest, Sha256};
@@ -260,6 +261,12 @@ impl Library {
             return Err(invalid("playlist path too long"));
         }
         let id = id_for(s);
+        let _writer = self.catalog_writer()?;
+        if self.archived_contains(&id)? {
+            return Err(invalid(
+                "restore the archived playlist before reimporting its source",
+            ));
+        }
         let dest = self.path(&id)?;
         let replaced = match checked_file(&dest) {
             Ok(mut f) => {

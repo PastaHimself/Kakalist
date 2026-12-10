@@ -438,6 +438,7 @@ dependencies = [
 name = "kakalist-player"
 version = "0.1.0"
 dependencies = [
+ "kakalist-windows-files",
  "rusqlite",
  "rustix",
  "serde",
@@ -462,6 +463,13 @@ version = "0.1.0"
 dependencies = [
  "jni",
  "kakalist-player",
+]
+
+[[package]]
+name = "kakalist-windows-files"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -15,7 +15,7 @@ import kotlin.system.exitProcess
  * Not a production entry point. Two separate JVM processes are driven by smoke_desktop_session.sh. */
 object FullOfflineAppJourney {
     private fun <T> edt(f:()->T):T{val task=FutureTask(f);SwingUtilities.invokeAndWait(task);return task.get()}
-    private fun await(label:String, f:()->Boolean){val end=System.nanoTime()+75_000_000_000L;while(!edt(f)){check(System.nanoTime()<end){"Timeout: $label; windows="+edt{Window.getWindows().filter{it.isShowing}.map{it.name}}};Thread.sleep(80)}}
+    private fun await(label:String, f:()->Boolean){val end=System.nanoTime()+75_000_000_000L;while(!edt(f)){check(System.nanoTime()<end){"Timeout: $label; windows="+edt{Window.getWindows().filter{it.isShowing}.map{it.name}}};Thread.sleep(80)};println("KAKALIST_APP_STEP_OK: "+label)}
     private fun all(c:Component):List<Component> = listOf(c)+if(c is Container)c.components.flatMap(::all) else emptyList()
     @JvmStatic fun main(args:Array<String>){
         val root=Path.of(requireNotNull(System.getenv("KAKALIST_TEST_SESSION_ROOT"))).toRealPath()
@@ -48,14 +48,24 @@ object FullOfflineAppJourney {
                     await("real output checkpoint"){runCatching{val b=java.nio.ByteBuffer.wrap(Files.readAllBytes(cursor));b.getInt(108)==2 && b.getLong(112) in 3600L..4400L && b.get(128).toInt()==1}.getOrDefault(false)}
                     Files.delete(src)
                 }else{
-                    check(!Files.exists(src));edt{check(!PlayerState.player.isPlaying.value);button("Resume saved").doClick()}
+                    check(!Files.exists(src))
+                    await("saved snapshot listed after application relaunch"){lists().first().model.size==1}
+                    edt{check(!PlayerState.player.isPlaying.value);lists().first().selectedIndex=0;button("Archive selected").doClick()}
+                    await("archived snapshot removed from active list"){lists().first().model.size==0 && controls().filterIsInstance<JLabel>().any{it.text=="0 saved playlists"}}
+                    edt{button("Resume saved").doClick()}
+                    await("refuse resume of archived snapshot"){controls().filterIsInstance<JLabel>().any{it.text.orEmpty().startsWith("Saved session unavailable")}}
+                    edt{check(!PlayerState.player.isPlaying.value);controls().filterIsInstance<JToggleButton>().first{it.text=="Archived playlists"}.doClick()}
+                    await("archived list"){lists().first().model.size==1 && controls().filterIsInstance<JButton>().any{it.text=="Restore selected"}}
+                    edt{lists().first().selectedIndex=0;button("Restore selected").doClick()}
+                    await("restored snapshot removed from archive view"){lists().first().model.size==0 && controls().filterIsInstance<JLabel>().any{it.text=="0 archived playlists"}}
+                    edt{check(!PlayerState.player.isPlaying.value);button("Resume saved").doClick()}
                     await("exact duplicate and still-paused original output"){PlayerState.currentTrack?.title=="Again" && PlayerState.queue.state.value.currentIndex==2 && !PlayerState.player.isPlaying.value && PlayerState.player.currentPlaybackPositionMs() in 3600L..4400L}
                     edt{PlayerState.play()};await("restored audible output"){PlayerState.player.isPlaying.value && PlayerState.player.currentPlaybackPositionMs()>5500}
                 }
                 edt{dialog()!!.dispose();PlayerState.stop()};println("KAKALIST_FULL_APP_OK: "+if(restore)"restore" else "save")
                 // Exercise original application shutdown, not test JVM hard-exit.
                 ProcessHandle.current().let { ProcessBuilder("kill","-TERM",it.pid().toString()).start().waitFor() }
-            }catch(t:Throwable){t.printStackTrace();exitProcess(2)}
+            }catch(t:Throwable){println("KAKALIST_APP_FIXTURE_FAILED: "+t.stackTraceToString());exitProcess(2)}
         },"fixture-ui-driver").apply{isDaemon=true;start()}
         com.metrolist.desktop.main(arrayOf("--local-playlists"))
     }
