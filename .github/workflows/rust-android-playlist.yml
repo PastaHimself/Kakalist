@@ -199,6 +199,17 @@ jobs:
             else
               echo "::warning::Library benchmark produced no verified sample. Functional checks have already passed; no performance result claimed."
             fi
+            # New signed-out app profile on this job's disposable AVD only, after all functional
+            # tests and Library sampling. Do not mix the Library fixture with real Home.
+            if [[ "$(adb shell pm clear com.metrolist.music.debug | tr -d '\r')" == Success ]] && \
+                timeout -k 5 300 python3 scripts/benchmark_android_home.py \
+                --disposable-emulator --serial "$ANDROID_SERIAL" --package com.metrolist.music.debug \
+                --build-label "$build_label" --runs 3 >"$RUNNER_TEMP/home-benchmark.json"; then
+              echo "Home: single-build debug emulator, offline synthetic rows, no artwork; NOT before/after."
+              cat "$RUNNER_TEMP/home-benchmark.json"
+            else
+              echo "::warning::Home benchmark produced no verified sample; no Home frame or latency result claimed."
+            fi
           fi
 
           ANDROID_RUNTIME
