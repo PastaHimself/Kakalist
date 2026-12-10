@@ -268,6 +268,7 @@ class ScrobbleManager internal constructor(
 
     private fun startPlaybackInstance(song: SongItem) {
         onSongStop()
+        if (song.isLocal && song.id.startsWith("local_rust_session_")) return
         currentSong = song
         songGeneration++
         totalPlayedMs = 0L

@@ -1288,6 +1288,21 @@ internal class IosPlaybackController(
         if (queue.size <= 1 && selectedSong.startsRadio) bootstrapRecommendations(selectedSong.id)
     }
 
+    internal fun privateModeAllowed() = !guestLocked && !inListenTogether &&
+        !Settings.shared.deviceConnectEnabled && !Settings.shared.enableDiscordIntegration &&
+        !Settings.shared.lastFmEnabled && !Settings.shared.listenBrainzEnabled &&
+        !Settings.shared.sonosphereEnabled && !Settings.shared.tealEnabled
+    internal fun startPrivate(songs:List<SongItem>,index:Int,position:Long,playing:Boolean):Boolean {
+        if(!privateModeAllowed() || index !in songs.indices || songs.any{!it.isLocal || IosRustOfflineBridge.resource(it.id)==null})return false
+        clearRadioState();recommendationsSongsOnly=true;isFiniteQueue=true
+        return requestPlayback(songs[index],songs,index,startPositionMs=position,startPlaying=playing,preserveShuffle=false)!=null
+    }
+    internal fun privateSample(songs:List<SongItem>):PrivateIosObservation? {
+        if(pendingPlayback.value!=null)return null
+        val i=player.currentMediaItemIndex.value
+        if(i !in songs.indices || player.songQueue.value.map{it.playlistOccurrenceId}!=songs.map{it.playlistOccurrenceId} || player.currentSong.value?.playlistOccurrenceId!=songs[i].playlistOccurrenceId || player.currentPlaybackResource.value?.videoId!=songs[i].id)return null
+        return PrivateIosObservation(i,player.duration.value.takeIf{it>0}?:return null,player.currentPositionMs(),!player.isPlaying.value)
+    }
     override fun playQueue(
         songs: List<SongItem>,
         startIndex: Int,
@@ -1793,6 +1808,7 @@ internal class IosPlaybackController(
         params: String? = null,
         selectedChipId: String? = null,
     ) {
+        if(seedSongId.startsWith(IosRustOfflineBridge.PREFIX))return
         radioJob?.cancel()
         preResolveJob?.cancel()
         preResolveKey = null
@@ -2050,6 +2066,7 @@ internal class IosPlaybackController(
 
     private suspend fun recordQualifiedPlay(record: Pair<SongItem, Long>?) {
         val (song, playTimeMs) = record ?: return
+        if(song.id.startsWith(IosRustOfflineBridge.PREFIX))return
         if (!isQualifiedLocalPlay(playTimeMs, Settings.shared.historyDuration, Settings.shared.pauseListenHistory)) return
         try {
             database.withDatabaseTransaction {
@@ -2180,7 +2197,7 @@ internal class IosPlaybackController(
                             }
                         }
                     val failedCachedVideoId = failedResource?.takeIf { it.clientName == "local" }?.videoId
-                    if (failedCachedVideoId != null) {
+                    if (failedCachedVideoId != null && !failedCachedVideoId.startsWith(IosRustOfflineBridge.PREFIX)) {
                         try {
                             audioStorage?.invalidateCachedAudio(failedCachedVideoId, requireNotNull(failedResource).url)
                         } catch (error: CancellationException) {
@@ -2195,7 +2212,7 @@ internal class IosPlaybackController(
                     } else {
                         failedResource
                             ?.takeUnless {
-                                it === failedCaptureResource && player.audioCaptureFailure?.shouldExcludeProfile != true
+                                it.videoId.startsWith(IosRustOfflineBridge.PREFIX) || it === failedCaptureResource && player.audioCaptureFailure?.shouldExcludeProfile != true
                             }?.let { failed ->
                                 val captureFailure = player.audioCaptureFailure?.takeIf { it.resource === failed }
                                 if (captureFailure != null) {
@@ -2335,6 +2352,11 @@ internal class IosPlaybackController(
         skipCachedAudio: Boolean = false,
         refresh: Boolean = false,
     ): PlaybackResource {
+        if(song.id.startsWith(IosRustOfflineBridge.PREFIX)){
+            check(song.isLocal && IosRustOfflineBridge.available)
+            val url=IosRustOfflineBridge.resource(song.id)?:error("Private local audio unavailable")
+            return PlaybackResource(song.id,url,emptyMap(),null,null,clientName="local")
+        }
         val excludedProfiles = audioRecovery.excludedProfiles(song.id)
         if (!skipCachedAudio && !refresh && excludedProfiles.isEmpty()) {
             try {
@@ -2387,6 +2409,7 @@ internal class IosPlaybackController(
         }
         val pending = pendingPlayback.value
         val queue = queueForPersistence(pending?.queueSnapshot ?: player.queueSnapshot())
+        if(queue.displayedItems.any{it.isLocal && it.id.startsWith(IosRustOfflineBridge.PREFIX)})return CompletableDeferred(Unit)
         if (queue.displayedItems.isEmpty()) {
             return submitCheckpoint(null)
         }

@@ -78,3 +78,41 @@ pub unsafe extern "C" fn kakalist_playlist_free_v1(out: *mut Reply) {
         }
     }
 }
+
+/// # Safety
+/// src is readable for `len`; dst is writable for at least 8192 bytes; written is aligned and writable.
+/// All three must be disjoint and valid for this invocation. No pointers survive the call.
+#[no_mangle]
+pub unsafe extern "C" fn kakalist_offline_session_v1(
+    src: *const u8,
+    len: usize,
+    dst: *mut u8,
+    capacity: usize,
+    written: *mut usize,
+) -> u32 {
+    if written.is_null() || src.is_null() || dst.is_null() {
+        return 1;
+    }
+    // SAFETY: exclusive, aligned caller-owned length slot.
+    unsafe { *written = 0 }
+    if len == 0 || len > 8192 || capacity < 8192 {
+        return 2;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: input valid and bounds checked; output is always constrained independently of caller's capacity.
+        let q = unsafe { slice::from_raw_parts(src, len) };
+        let Some(r) = kakalist_player::private_session::event(q) else {
+            return 3;
+        };
+        if r.len() > 8192 {
+            return 4;
+        }
+        // SAFETY: allocation is not visible to caller and cannot alias output; output and length are distinct.
+        unsafe {
+            ptr::copy_nonoverlapping(r.as_ptr(), dst, r.len());
+            *written = r.len();
+        }
+        0
+    }))
+    .unwrap_or(4)
+}

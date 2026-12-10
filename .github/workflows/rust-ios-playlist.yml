@@ -7,6 +7,11 @@ on:
       - 'rust/player/src/**'
       - 'rust/player/capi/**'
       - 'rust/player/scripts/build_apple_playlist.sh'
+      - 'rust/player/scripts/smoke_ios_offline_session.sh'
+      - 'iosApp/**'
+      - 'shared/src/iosMain/kotlin/com/metrolist/shared/playback/**'
+      - 'shared/src/iosMain/kotlin/com/metrolist/shared/MainViewController.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/ui/mobile/**'
       - 'rust/player/scripts/prepare_apple_jdk.sh'
       - 'rust/player/scripts/prefetch_gradle_wrapper.py'
       - 'shared/build.gradle.kts'
@@ -75,6 +80,7 @@ jobs:
           test -n "$app"; id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
           xcrun simctl install "$KAKALIST_SIM" "$app"
           xcrun simctl launch "$KAKALIST_SIM" "$id"
+          rust/player/scripts/smoke_ios_offline_session.sh "$KAKALIST_SIM" "$id"
       - name: Shut down disposable simulator
         if: always() && env.KAKALIST_SIM != ''
         run: xcrun simctl shutdown "$KAKALIST_SIM"

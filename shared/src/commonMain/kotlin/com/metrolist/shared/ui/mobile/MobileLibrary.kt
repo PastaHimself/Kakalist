@@ -174,6 +174,7 @@ import com.metrolist.shared.model.toSongItem as episodeToSongItem
 )
 @Composable
 internal fun MobileLibrary(
+    onPrivateOfflineLibrary:(()->Unit)?=null,
     viewModel: LibraryViewModel,
     database: MusicDatabase,
     playbackController: PlaybackController,
@@ -381,6 +382,9 @@ internal fun MobileLibrary(
                 onPlayAlbum = onPlayAlbum,
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+        if(onPrivateOfflineLibrary!=null && !guestPlaybackLocked){
+            androidx.compose.material3.FilledTonalButton(onClick=onPrivateOfflineLibrary,modifier=Modifier.align(Alignment.BottomStart).padding(bottom=bottomContentPadding).padding(16.dp)){ Text("Private offline music") }
         }
         if (onCreatePlaylist != null) {
             ScrollingAddButton(

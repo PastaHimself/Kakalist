@@ -224,6 +224,10 @@ fun MetrolistIOSApp() {
                 musicVideoResolver = koin.get(),
             )
         }
+    DisposableEffect(playbackController){
+        com.metrolist.shared.playback.IosRustOfflineBridge.controller=playbackController
+        onDispose {com.metrolist.shared.playback.IosRustOfflineBridge.detach();com.metrolist.shared.playback.IosRustOfflineBridge.controller=null}
+    }
     IosDiscordPresenceEffect(playbackController.state, player.playbackSpeed)
     DisposableEffect(playbackController, player, appScope) {
         IosNowPlayingWidget.bind(playbackController, player, appScope)
@@ -513,6 +517,9 @@ fun MetrolistIOSApp() {
             }
             key(appGeneration) {
                 MobileApp(
+                    onPrivateOfflineLibrary=if(com.metrolist.shared.playback.IosRustOfflineBridge.available) ({
+                        platform.Foundation.NSNotificationCenter.defaultCenter.postNotificationName("com.metrolist.privateOfflineLibrary", `object`=null)
+                    }) else null,
                     onExportStatistics = { IosNativeFiles.shareImage(presenter, it) },
                     onPickPlaylistCover = { pickIosPlaylistCover(presenter) },
                     onSavePlaylistCover = { playlist, bytes, uploadToYouTube ->

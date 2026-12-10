@@ -29,3 +29,5 @@ pub mod fcast;
 pub mod offline_deck;
 pub mod room_sync;
 pub mod scrobble_policy;
+
+pub mod private_session;

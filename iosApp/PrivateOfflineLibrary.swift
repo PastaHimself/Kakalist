@@ -1,0 +1,146 @@
+// Caller-selected WAVs only. No bookmarks, remote URLs, source names or account identifiers.
+import AVFoundation
+import CryptoKit
+import Foundation
+import Shared
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum PrivateOfflineFiles {
+    enum Failure: Error { case invalid }
+    static func copy(_ urls: [URL]) throws -> String {
+        let fm = FileManager.default
+        guard (1...48).contains(urls.count) else { throw Failure.invalid }
+        var root = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                              appropriateFor: nil, create: true).appendingPathComponent("kakalist-offline-v1", isDirectory: true)
+        let media = root.appendingPathComponent("media", isDirectory: true)
+        for dir in [root, media] {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            guard try dir.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { throw Failure.invalid }
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        }
+        var props = URLResourceValues(); props.isExcludedFromBackup = true; try root.setResourceValues(props)
+        var names = [String](), made = [URL](), total = 0
+        func privateTemp() throws -> URL {
+            let url = media.appendingPathComponent(UUID().uuidString + ".stage")
+            guard fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw Failure.invalid }
+            return url
+        }
+        do {
+            for url in urls {
+                guard url.isFileURL else { throw Failure.invalid }
+                let grant = url.startAccessingSecurityScopedResource()
+                defer { if grant { url.stopAccessingSecurityScopedResource() } }
+                let meta = try url.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey])
+                guard meta.isRegularFile == true, meta.isSymbolicLink != true else { throw Failure.invalid }
+                let tmp = try privateTemp(); defer { try? fm.removeItem(at: tmp) }
+                let input = try FileHandle(forReadingFrom: url); defer { try? input.close() }
+                let out = try FileHandle(forWritingTo: tmp); defer { try? out.close() }
+                var size = 0, header = Data(), hash = SHA256()
+                while let buf = try input.read(upToCount: 65536), !buf.isEmpty {
+                    size += buf.count; total += buf.count
+                    guard size <= 32 * 1024 * 1024, total <= 128 * 1024 * 1024 else { throw Failure.invalid }
+                    if header.count < 12 { header.append(contentsOf: buf.prefix(12-header.count)) }
+                    hash.update(data: buf); try out.write(contentsOf: buf)
+                }
+                guard size >= 44, header.prefix(4) == Data("RIFF".utf8), header.suffix(4) == Data("WAVE".utf8) else { throw Failure.invalid }
+                try out.synchronize()
+                let name = hash.finalize().map { String(format: "%02x", $0) }.joined() + ".wav"
+                let target = media.appendingPathComponent(name)
+                if !fm.fileExists(atPath: target.path) { try fm.moveItem(at: tmp, to: target); made.append(target) }
+                names.append(name)
+            }
+            let manifest = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() + ".m3u"
+            let tmp = try privateTemp(); defer { try? fm.removeItem(at: tmp) }
+            let output = try FileHandle(forWritingTo: tmp); defer { try? output.close() }
+            try output.write(contentsOf: Data((names.joined(separator: "\n")+"\n").utf8)); try output.synchronize()
+            try fm.moveItem(at: tmp, to: media.appendingPathComponent(manifest))
+            return manifest
+        } catch {
+            for url in made { try? fm.removeItem(at: url) }; throw error
+        }
+    }
+}
+private let privateImportQueue = DispatchQueue(label: "kakalist.private.wav.import")
+struct PrivateOfflineLibraryView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var picking = false
+    @State private var note = "Files are copied to this app only."
+    @State private var busy = false
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Private offline music").font(.headline)
+            Text(note)
+            Button("Copy WAV files and play") { picking = true }.disabled(busy)
+            Button("Resume saved queue") { IosRustOfflineBridge.shared.resume(); dismiss() }.disabled(busy)
+            Button("Done") { dismiss() }.disabled(busy)
+        }.padding().interactiveDismissDisabled(busy)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.wav], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            busy = true; note = "Copying selected files…"
+            privateImportQueue.async {
+                let name = try? PrivateOfflineFiles.copy(urls)
+                DispatchQueue.main.async {
+                    busy = false
+                    guard let name else { note = "Import failed. Select up to 48 WAV files (32 MiB each, 128 MiB total)."; return }
+                    IosRustOfflineBridge.shared.start(manifest: name, index: 0); dismiss()
+                }
+            }
+        }
+    }
+}
+
+#if DEBUG && targetEnvironment(simulator)
+// Disposable CI simulator only; never accepts a file, account, URL or command from a caller.
+@MainActor
+enum PrivateOfflineSimulatorProof {
+    private static var begun = false
+    static func run() async {
+        guard !begun, let phase = ProcessInfo.processInfo.environment["KAKALIST_PRIVATE_SESSION_FIXTURE"],
+              ["save","restore"].contains(phase) else { return }
+        begun = true
+        let fm = FileManager.default
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let bridge = IosRustOfflineBridge.shared
+        func waitFor(_ test: () -> Bool) async throws {
+            for _ in 0..<180 {
+                if test() { return }; try await Task.sleep(nanoseconds: 200_000_000)
+            }
+            throw PrivateOfflineFiles.Failure.invalid
+        }
+        do {
+            try await waitFor { bridge.ready }
+            if phase == "save" {
+                let file = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+                let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
+                let count = AVAudioFrameCount(16000 * 16)
+                let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count)!
+                buf.frameLength = count
+                for n in 0..<Int(count) { buf.floatChannelData![0][n] = Float(sin(Double(n)*0.13)*0.25) }
+                do {
+                    let wav = try AVAudioFile(forWriting: file, settings: [AVFormatIDKey:kAudioFormatLinearPCM, AVSampleRateKey:16000, AVNumberOfChannelsKey:1, AVLinearPCMBitDepthKey:16, AVLinearPCMIsFloatKey:false, AVLinearPCMIsBigEndianKey:false])
+                    try wav.write(from: buf)
+                }
+                let name = try PrivateOfflineFiles.copy([file,file,file]); try fm.removeItem(at: file)
+                bridge.start(manifest: name, index: 2)
+                try await waitFor { bridge.index == 2 && !bridge.paused && bridge.position > 500 }
+                bridge.pauseOrContinue(); try await waitFor { bridge.paused }
+                bridge.seek(position: 3000)
+                try await waitFor { bridge.paused && abs(bridge.position-3000) <= 100 }
+                // A save marker alone is insufficient: host separately parses and checks the durable cursor.
+            } else {
+                guard bridge.index == -1, bridge.status == "Idle" else { throw PrivateOfflineFiles.Failure.invalid }
+                bridge.resume()
+                try await waitFor { bridge.index == 2 && bridge.paused && abs(bridge.position-3000) <= 100 }
+                bridge.pauseOrContinue()
+                try await waitFor { !bridge.paused && bridge.position > 3600 }
+            }
+            try Data("\(phase) \(bridge.index) \(bridge.position) \(bridge.paused)".utf8)
+                .write(to: docs.appendingPathComponent("rust-offline-\(phase).ok"), options: .atomic)
+        } catch {
+            try? Data("private offline proof failed: \(bridge.status)".utf8)
+                .write(to: docs.appendingPathComponent("rust-offline-\(phase).failed"), options: .atomic)
+        }
+    }
+}
+#endif

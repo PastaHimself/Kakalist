@@ -37,3 +37,16 @@ internal fun iosNativeRecords(text: String): List<NativePlaylistRecord>? {
         }
     }
 }
+
+internal const val iosOfflineEnabled=true
+internal fun iosOfflineFrame(text:String):String?{
+    val input=text.encodeToByteArray();if(input.isEmpty()||input.size>8192)return null
+    val output=ByteArray(8192)
+    return memScoped{
+        val size=alloc<ULongVar>();size.value=0uL
+        val code=input.usePinned{q->output.usePinned{r->kakalist_offline_session_v1(
+            q.addressOf(0).reinterpret(),input.size.convert(),r.addressOf(0).reinterpret(),output.size.convert(),size.ptr
+        )}}
+        if(code!=0u || size.value !in 1uL..8192uL)null else output.decodeToString(0,size.value.toInt(),throwOnInvalidSequence=true)
+    }
+}

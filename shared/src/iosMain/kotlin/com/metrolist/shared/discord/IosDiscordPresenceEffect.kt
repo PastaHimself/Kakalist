@@ -77,7 +77,7 @@ internal fun IosDiscordPresenceEffect(
                                 snapshotFlow { latestPlayback.value to latestSpeed.value }
                                     .flatMapLatest { (states, speeds) -> combine(states, speeds) { state, speed -> state to speed } }
                                     .map { (state, speed) ->
-                                        state.currentSong?.let { song ->
+                                        state.currentSong?.takeUnless { it.isLocal && it.id.startsWith("local_rust_session_") }?.let { song ->
                                             IntegrationPlaybackState(
                                                 song = song,
                                                 positionMs = state.positionMs / 1_000L * 1_000L,

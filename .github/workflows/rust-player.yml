@@ -317,6 +317,7 @@ jobs:
         run: |
           cargo build --manifest-path rust/player/Cargo.toml --locked --release -p kakalist-playlist-c
           rust/player/scripts/smoke_cabi.sh "$PWD/rust/player/target/release"
+          python3 rust/player/scripts/smoke_private_cabi.py "$PWD/rust/player/target/release/libkakalist_playlist_c.so"
 
       - name: Open the actual native desktop catalog view on a disposable display
         run: |
