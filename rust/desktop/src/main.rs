@@ -242,6 +242,8 @@ impl App {
             u.label("Song search");let edit=u.add(egui::TextEdit::singleline(&mut d.query).char_limit(256));if u.input(|i|i.key_pressed(egui::Key::F2)){edit.request_focus();}
             let submit=u.button("Search songs [Ctrl+Enter]").clicked()||u.input_mut(|i|i.consume_key(egui::Modifiers::CTRL,egui::Key::Enter));
             if submit{if let Err(e)=d.submit(){d.message=e;}}
+            let more=u.add_enabled(d.has_more(),egui::Button::new("Next page [Ctrl+N]")).clicked()||u.input_mut(|i|i.consume_key(egui::Modifiers::CTRL,egui::Key::N));
+            if more{if let Err(e)=d.more(){d.message=e;}}
             u.label(&d.message);u.separator();egui::ScrollArea::vertical().show(u,|u|{for song in &d.rows{u.label(format!("{} • {}{}",song.title,song.artist,if song.restricted{" (unavailable from provider)"}else{""}));}});
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("Kakalist discovery | {}",d.message)));
         });

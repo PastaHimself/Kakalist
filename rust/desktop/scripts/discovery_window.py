@@ -16,13 +16,14 @@ with tempfile.TemporaryDirectory(prefix="discovery-ui-") as t:
         def key(*keys):h.call("xdotool","key","--clearmodifiers",*keys)
         def query(s):key("F2");time.sleep(.1);key("ctrl+a");h.call("xdotool","type","--clearmodifiers",s)
         wait("No account");key("F8");wait("Offline until");query("fixture");time.sleep(.15);wait("Offline until");key("ctrl+Return");wait("Enable anonymous")
-        key("F9");wait("explicitly submit");key("ctrl+Return");wait("2 public song results; metadata only. First page only.")
+        key("F9");wait("explicitly submit");key("ctrl+Return");wait("2 public song results; metadata only. More available.")
+        key("ctrl+n");wait("3 public song results; metadata only. Repeated cursor; stopped.")
         key("Return");time.sleep(.15);wait("metadata only");assert not list((home/"data").rglob("*.kkl"))
         query("unavailable");key("ctrl+Return");wait("unsupported; no results shown")
         query("refused");key("ctrl+Return");wait("declined (429)");key("ctrl+Return");wait("rate limit")
         key("F8");wait("Offline Library");key("F8");wait("Offline until");key("ctrl+Return");wait("Enable anonymous")
         h.wm_close(w);assert p.wait(timeout=8)==0
         assert not list((home/"data").rglob("*.kkl"))
-        print("No-route GUI: offline open/type/denied submit, explicit opt-in, two public metadata rows, no remote play, unavailable/429/no retry, session reset. Public requests: zero.")
+        print("No-route GUI: offline open/type/denied submit, explicit opt-in, two pages with one cross-page duplicate and cursor loop suppression, no remote play, unavailable/429/no retry, session reset. Public requests: zero.")
     finally:
         if p.poll() is None:p.terminate();p.wait(timeout=8)

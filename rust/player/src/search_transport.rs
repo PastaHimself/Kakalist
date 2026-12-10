@@ -217,6 +217,17 @@ pub fn fetch(version: &str, query: &str, hl: &str, gl: &str) -> io::Result<Fetch
     let body = request(version, query, hl, gl)?;
     http(body, None)
 }
+/// Continue a public Songs result. Opaque cursor only; never send the search query again.
+pub fn continue_songs(version: &str, cursor: &str, hl: &str, gl: &str) -> io::Result<Fetch> {
+    if !cursor_ok(cursor) {
+        return Err(invalid());
+    }
+    let mut body = request(version, "unused", hl, gl)?;
+    let obj = body.as_object_mut().ok_or_else(invalid)?;
+    obj.remove("query");
+    obj.remove("params");
+    http(body, Some(cursor))
+}
 fn http(body: Value, cursor: Option<&str>) -> io::Result<Fetch> {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(12))
