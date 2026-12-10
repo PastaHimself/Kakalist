@@ -206,7 +206,7 @@ jobs:
           submodules: recursive
       - name: Resolve the exact official Gradle toolchain plugin from verified artifacts
         run: |
-          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker
           echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
       - name: Verify pinned FFmpeg/JNI Maven inputs before starting the native compilation
         run: python3 rust/player/scripts/prefetch_desktop_jars.py "$RUNNER_TEMP/ffmpeg-build/downloads"
@@ -363,7 +363,11 @@ jobs:
           ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" -I rust/player/scripts/desktop_session_classpath.gradle --no-configuration-cache --no-scan :desktopApp:writeOfflineSessionClasspath
           rust/player/scripts/smoke_desktop_session.sh
           rust/player/scripts/smoke_desktop_session.sh --full-app
+      - name: Verify IPv4-only local peer, keeping the mandatory dual-stack test separate
+        run: |
+          JAVA_TOOL_OPTIONS="-Djava.net.preferIPv4Stack=true" ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :shared:testServerWithoutReflection --tests '*LocalDeviceServerTest.acceptsLocalIpv4OnTheAvailableStackAndReleasesItsPort'
       - name: Run the original desktop suites without a test-name filter
+        if: ${{ !cancelled() }}
         run: |
           # Mandatory aggregate, in addition to the unskippable targeted parity gates above.
           # No account credentials, optional live-login flags or user data; no external scans.

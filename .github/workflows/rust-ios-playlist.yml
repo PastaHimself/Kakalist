@@ -53,7 +53,7 @@ jobs:
       - name: Prepare the verified official Gradle plugin for Gradle and Xcode subprocesses
         run: |
           set -euo pipefail
-          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker
           mkdir -p "$RUNNER_TEMP/kakalist-gradle/init.d"
           cp "$RUNNER_TEMP/kakalist-foojay/plugin.init.gradle" "$RUNNER_TEMP/kakalist-gradle/init.d/"
           python3 rust/player/scripts/prefetch_gradle_wrapper.py "$RUNNER_TEMP/kakalist-gradle"

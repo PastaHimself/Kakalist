@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch four exact upstream plugin artifacts on ephemeral CI; never change app repositories."""
+"""Fetch selected exact upstream plugin artifacts on ephemeral CI; never change app repositories."""
 import hashlib, pathlib, sys, time, urllib.parse, urllib.request
 BASE="https://plugins.gradle.org/m2/"
 G="org/gradle/toolchains/"
@@ -16,7 +16,25 @@ DEVELOCITY={DM+".pom":"19327f68f212db14a5fc2697e0dc5f8c998d96d5e4dd8750f8038e50e
  D+".pom":"541e03c9ce73d7da7662f5f6c68cf9e2f632977a1b8f9e751af5eb7de7ab3ada",
  D+".module":"91ea35b08f468e093d0e7e16414be5481d723855b97d686ca5fbbbf6013ee114",
  D+".jar":"fb61c937faae81a533da88e538b2429b57966b00c047603580091f484d1e870e"}
-def main(root,with_scan_plugin=False):
+KOTLIN_MARKER="org/jetbrains/kotlin/multiplatform/org.jetbrains.kotlin.multiplatform.gradle.plugin/2.5.0/org.jetbrains.kotlin.multiplatform.gradle.plugin-2.5.0.pom"
+def kotlin_marker(repo):
+    # Independently published POMs differ in optional publisher metadata, not the exact implementation coordinate.
+    import xml.etree.ElementTree as ET
+    origins=[("https://repo.maven.apache.org/maven2/","repo.maven.apache.org","d8cddc3b217eaa25e1c3aeeb21a513c6ab68cde2fe76c337d3d73c1fe0e8dcdb"),(BASE,"plugins.gradle.org","9b94b839ab8b75abea745a4421c9615337034264fc81cd1b5d575401e45ac7b9")]
+    for n,(origin,host,digest) in enumerate(origins):
+        try:
+            with urllib.request.urlopen(origin+KOTLIN_MARKER,timeout=15) as r:
+                u=urllib.parse.urlsplit(r.geturl())
+                if (u.scheme,u.hostname)!=("https",host):raise ValueError("unexpected marker origin")
+                b=r.read(16385)
+            if len(b)>16384 or hashlib.sha256(b).hexdigest()!=digest:raise ValueError("Kotlin marker digest mismatch")
+            tree=ET.fromstring(b);deps=tree.findall("{*}dependencies/{*}dependency")
+            if len(deps)!=1 or [deps[0].findtext("{*}"+k) for k in ("groupId","artifactId","version")]!=["org.jetbrains.kotlin","kotlin-gradle-plugin","2.5.0"]:raise ValueError("unexpected Kotlin marker implementation")
+            target=repo/KOTLIN_MARKER;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b);return
+        except OSError:
+            if n==len(origins)-1:raise
+
+def main(root,with_scan_plugin=False,with_kotlin_marker=False):
     root.mkdir(parents=True,exist_ok=False);repo=root/"repository"
     pins={**PINS,**(DEVELOCITY if with_scan_plugin else {})}
     for key,expected in pins.items():
@@ -45,6 +63,12 @@ def main(root,with_scan_plugin=False):
 """
     if with_scan_plugin:
         script=script.replace("filter {", "filter {\n          includeModule 'com.gradle.develocity', 'com.gradle.develocity.gradle.plugin'\n          includeModule 'com.gradle', 'develocity-gradle-plugin'")
+    if with_kotlin_marker:
+        kotlin_marker(repo)
+        script=script.replace("filter {", "filter {\n          includeModule 'org.jetbrains.kotlin.multiplatform', 'org.jetbrains.kotlin.multiplatform.gradle.plugin'")
     (root/"plugin.init.gradle").write_text(script)
-    print(f"Verified {len(pins)} official Gradle plugin artifacts against pinned SHA-256")
-if __name__=="__main__":main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--with-develocity"])
+    print(f"Verified {len(pins)+int(with_kotlin_marker)} official plugin artifacts against pinned SHA-256")
+if __name__=="__main__":
+    import argparse
+    ap=argparse.ArgumentParser();ap.add_argument("root",type=pathlib.Path);ap.add_argument("--with-develocity",action="store_true");ap.add_argument("--with-kotlin-marker",action="store_true");a=ap.parse_args()
+    main(a.root,a.with_develocity,a.with_kotlin_marker)
