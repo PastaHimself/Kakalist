@@ -30,14 +30,14 @@ FIXTURE = "com.metrolist.android.perf.SavedLibraryPerfFixture"
 METHOD = "seedFortyEightTrackSet"
 
 
-def fixture_passed(transcript):
+def fixture_passed(transcript, fixture=FIXTURE, method=METHOD):
     lines = [s.strip() for s in transcript.splitlines() if s.strip()]
     states = [s for s in lines if s.startswith("INSTRUMENTATION_STATUS_CODE:")]
     classes = [s for s in lines if s.startswith("INSTRUMENTATION_STATUS: class=")]
     methods = [s for s in lines if s.startswith("INSTRUMENTATION_STATUS: test=")]
     if not (states == ["INSTRUMENTATION_STATUS_CODE: 1", "INSTRUMENTATION_STATUS_CODE: 0"]
-            and classes == ["INSTRUMENTATION_STATUS: class=" + FIXTURE] * 2
-            and methods == ["INSTRUMENTATION_STATUS: test=" + METHOD] * 2
+            and classes == ["INSTRUMENTATION_STATUS: class=" + fixture] * 2
+            and methods == ["INSTRUMENTATION_STATUS: test=" + method] * 2
             and [s for s in lines if s.startswith("OK (")] == ["OK (1 test)"]
             and [s for s in lines if s.startswith("INSTRUMENTATION_CODE:")] == ["INSTRUMENTATION_CODE: -1"]
             and lines[-1:] == ["INSTRUMENTATION_CODE: -1"]
@@ -84,7 +84,7 @@ def wait_for(shell, package, lookup):
         if found is not None:
             return found
         time.sleep(0.15)
-    raise ValueError("Expected Library control did not appear; verify build, timing and English locale")
+    raise ValueError("Expected app control did not appear; verify build, timing and English locale")
 
 
 def tap(shell, package, pattern):
@@ -142,17 +142,7 @@ def sample(shell, pkg, activity, library_action):
                 last_before=last, last_after=final_last, **result)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--disposable-emulator", action="store_true", required=True)
-    parser.add_argument("--package", required=True, type=android_name)
-    parser.add_argument("--serial")
-    parser.add_argument("--build-label", required=True)
-    parser.add_argument("--activity", type=android_name, default="com.metrolist.android.MainActivity")
-    parser.add_argument("--library-action", type=android_name, default="com.metrolist.music.action.LIBRARY")
-    parser.add_argument("--runs", type=int, choices=range(3, 11), default=5, metavar="3..10")
-    args = parser.parse_args()
-    shell = lambda *cmd: adb(args.serial, *cmd)
+def disposable_runner(shell, package):
     if (shell("getprop", "ro.kernel.qemu").strip() != "1" and shell("getprop", "ro.boot.qemu").strip() != "1"):
         raise ValueError("Refusing to seed a physical or unidentified device")
     sdk = int(shell("getprop", "ro.build.version.sdk").strip())
@@ -164,13 +154,28 @@ def main():
         from pathlib import Path
         if {n for _, n in socket.if_nameindex()} != {"lo"} or Path("/proc/net/route").read_text().splitlines()[1:]:
             raise ValueError("API 24 requires the existing loopback-only host namespace")
-    target = re.compile(r"^instrumentation:([a-zA-Z0-9_.]+/[a-zA-Z0-9_.]+) \(target=" + re.escape(args.package) + r"\)$")
+    target = re.compile(r"^instrumentation:([a-zA-Z0-9_.]+/[a-zA-Z0-9_.]+) \(target=" + re.escape(package) + r"\)$")
     runners = [m.group(1) for line in shell("cmd", "package", "list", "instrumentation").splitlines()
                if (m := target.fullmatch(line.strip()))]
     if len(runners) != 1:
         raise ValueError("Expected exactly one installed instrumentation runner for this package")
+    return sdk, runners[0]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--disposable-emulator", action="store_true", required=True)
+    parser.add_argument("--package", required=True, type=android_name)
+    parser.add_argument("--serial")
+    parser.add_argument("--build-label", required=True)
+    parser.add_argument("--activity", type=android_name, default="com.metrolist.android.MainActivity")
+    parser.add_argument("--library-action", type=android_name, default="com.metrolist.music.action.LIBRARY")
+    parser.add_argument("--runs", type=int, choices=range(3, 11), default=5, metavar="3..10")
+    args = parser.parse_args()
+    shell = lambda *cmd: adb(args.serial, *cmd)
+    sdk, runner = disposable_runner(shell, args.package)
     transcript = shell("am", "instrument", "-w", "-r", "-e", "syntheticPerf", "1",
-                       "-e", "class", f"{FIXTURE}#{METHOD}", runners[0])
+                       "-e", "class", f"{FIXTURE}#{METHOD}", runner)
     fixture_passed(transcript)
     warmup = sample(shell, args.package, args.activity, args.library_action)
     runs = [sample(shell, args.package, args.activity, args.library_action) for _ in range(args.runs)]
