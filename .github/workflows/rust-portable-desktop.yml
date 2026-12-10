@@ -38,6 +38,18 @@ jobs:
           # Platform-native audio is independently reported, never inferred from a green packaging check.
           if command -v ffprobe && command -v ffplay; then opts+=(--audio); fi
           "$py" rust/player/scripts/package_portable_cli.py "$bin" dist-rust-dev "$(git rev-parse HEAD)" "${opts[@]}"
+      - name: Run original Kotlin desktop import client against extracted native binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Wrapper checksum is pinned in the original project. No app account or external playback is needed.
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cmd.exe //c gradlew.bat --version
+            python rust/player/scripts/smoke_portable_jvm.py dist-rust-dev
+          else
+            ./gradlew --version
+            python3 rust/player/scripts/smoke_portable_jvm.py dist-rust-dev
+          fi
       - name: Keep only the unsigned development archive and digest (three days)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
