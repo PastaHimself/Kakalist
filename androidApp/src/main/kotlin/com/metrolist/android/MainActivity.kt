@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
         val app = application as App
         val recovery = app.recovery
         val startedAt = SystemClock.elapsedRealtime()
-        startupPresentation = StartupPresentation(startedAt)
+        startupPresentation = StartupPresentation()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             Trace.beginAsyncSection("Metrolist.startup.firstFrame", hashCode())
             startupTraceOpen = true
@@ -157,14 +157,13 @@ class MainActivity : ComponentActivity() {
         var splashReleased = false
         try {
             installSplashScreen().setKeepOnScreenCondition {
-                val now = SystemClock.elapsedRealtime()
-                val keep = startupPresentation.keepSplash(now, app.startup.isReady, recovery.isRecovering, app.restoringBackup)
+                val keep = startupPresentation.keepSplash(app.startup.isReady, recovery.isRecovering, app.restoringBackup)
                 if (!keep && !splashReleased) {
                     splashReleased = true
                     endStartupTrace()
                     Log.i(
                         "MetrolistStartup",
-                        "splash released elapsedMs=${now - startedAt} home=${startupPresentation.homeRequired} " +
+                        "splash released elapsedMs=${SystemClock.elapsedRealtime() - startedAt} home=${startupPresentation.homeRequired} " +
                             "cacheReady=${startupPresentation.homeCacheReady} avatarReady=${startupPresentation.avatarReady} " +
                             "recovery=${recovery.isRecovering} restore=${app.restoringBackup}",
                     )
