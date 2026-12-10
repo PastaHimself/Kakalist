@@ -56,7 +56,7 @@ def smoke(archive,exe,with_audio):
             for name,digest in manifest['sha256'].items(): assert sha(z.read(name))==digest
             z.extractall(unpack)
             bin=unpack/exe; bin.chmod(z.getinfo(exe).external_attr>>16&0o777)
-        env={**os.environ,'KAKALIST_LIBRARY_DIR':str(root/'Private profile'),'SDL_AUDIODRIVER':'dummy'}
+        env={**os.environ,'KAKALIST_LIBRARY_DIR':str(root/'Private profile'),'SDL_AUDIODRIVER':'dummy','SDL_AUDIO_DRIVER':'dummy'}
         def go(*args,input=None,ok=True):
             result=subprocess.run([str(bin),*map(str,args)],input=input,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,cwd=root,timeout=30)
             assert (result.returncode==0)==ok,(args,result.returncode,result.stderr[:600])

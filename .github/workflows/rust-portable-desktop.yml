@@ -37,10 +37,10 @@ jobs:
           set -euo pipefail
           py=python3; bin=rust/player/target/release/kakalist
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; bin+=.exe; fi
-          opts=()
+          set --
           # Platform-native audio is independently reported, never inferred from a green packaging check.
-          if [[ "$RUNNER_OS" == Windows ]]; then opts+=(--audio); elif command -v ffprobe && command -v ffplay; then opts+=(--audio); fi
-          "$py" rust/player/scripts/package_portable_cli.py "$bin" dist-rust-dev "$(git rev-parse HEAD)" "${opts[@]}"
+          if [[ "$RUNNER_OS" == Windows ]]; then set -- --audio; elif command -v ffprobe && command -v ffplay; then set -- --audio; fi
+          "$py" rust/player/scripts/package_portable_cli.py "$bin" dist-rust-dev "$(git rev-parse HEAD)" "$@"
       - name: Run original Kotlin desktop import client against extracted native binary
         shell: bash
         run: |
