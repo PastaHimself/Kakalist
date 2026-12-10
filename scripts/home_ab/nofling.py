@@ -24,6 +24,24 @@ def matching(a,b):
     if not a or not b or [x[0] for x in a]!=[x[0] for x in b]: return False
     return all(abs(x-y)<=8 for p,q in zip(a,b) for x,y in zip(p[1:],q[1:]))
 
+def process_id(shell,pkg):
+    pid=shell("pidof",pkg).strip()
+    if not re.fullmatch(r"[1-9][0-9]*",pid): raise ValueError("Measured app process is missing or ambiguous")
+    return pid
+
+def restore_in_place(shell,pkg,pid,rect,marks,read):
+    # This is NOT a measured gesture. Do not start another shell VM loading both app APKs.
+    # A stock fast drag can fling here: accept only the verified original, settled viewport.
+    x,y,xx,yy=rect
+    for _ in range(4):
+        shell("input","swipe",str((x+xx)//2),str(y+(yy-y)//4),str((x+xx)//2),str(y+3*(yy-y)//4),"140")
+        time.sleep(.5)
+        if process_id(shell,pkg)!=pid: raise ValueError("Measured app process changed during reset")
+        if matching(read(),marks):
+            time.sleep(.5)
+            if matching(read(),marks) and process_id(shell,pkg)==pid: return
+    raise ValueError("Failed to restore stable original pixel anchors in original process")
+
 def measure(shell,pkg,calibrate=False):
     def installed_apk(package):
         apk=shell("pm","path",package).strip()
@@ -43,8 +61,8 @@ def measure(shell,pkg,calibrate=False):
     ms,rect,marks=start()
     x,y,xx,yy=rect
     high,low=y+(yy-y)//4,y+3*(yy-y)//4
-    def drive(mode,reverse=False,strokes=3):
-        a,b=(high,low) if reverse else (low,high)
+    def drive(mode,strokes=3):
+        a,b=low,high
         out=shell("env","CLASSPATH="+classpath,"app_process","/system/bin","com.metrolist.android.perf.HomeTouchDriver",str((x+xx)//2),str(a),str(b),str(strokes),mode)
         m=re.fullmatch(r"HOME_TOUCH_OK strokes=(\d) max_late_ms=(\d+)",out.strip())
         if not m or int(m[1])!=strokes or int(m[2])>60: raise ValueError("External gesture driver did not complete on time")
@@ -73,10 +91,9 @@ def measure(shell,pkg,calibrate=False):
         if end[0][0]<=marks[0][0] or end[-1][0]<=marks[-1][0] or stats["total_frames"]<10 or "p95_ms" not in stats:
             raise ValueError("No verified Home scroll/frame data")
         return dict(first=end[0][0],last=end[-1][0],anchors=end,max_input_late_ms=late,**stats)
+    pid=process_id(shell,pkg)
     first=forward()
-    for _ in range(4):
-        drive("hold",reverse=True)
-        if matching(read(),marks): break
-    else: raise ValueError("Failed to restore original pixel anchors")
+    restore_in_place(shell,pkg,pid,rect,marks,read)
     repeat=forward()
+    if process_id(shell,pkg)!=pid: raise ValueError("Measured app process changed during sample")
     return dict(launch_total_ms=ms,start_rows=[marks[0][0],marks[-1][0]],start_anchors=marks,first_scroll=first,repeat_scroll=repeat)

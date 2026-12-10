@@ -29,3 +29,24 @@ class NoFling(unittest.TestCase):
     def test_positive_control_requires_extra_movement(self):
         self.assertIn("fling",self.control(6))
         with self.assertRaisesRegex(ValueError,"not distinguishable"): self.control(3)
+
+class WarmReset(unittest.TestCase):
+    def reset(self,snapshots,pids):
+        from home_ab.nofling import restore_in_place
+        cmds=[]
+        def shell(*args):
+            cmds.append(args)
+            return next(pids) if args[0]=="pidof" else ""
+        with patch("home_ab.nofling.time.sleep"):
+            restore_in_place(shell,"example.app","123",(0,0,500,700),[(1,0,40)],lambda:next(snapshots))
+        return cmds
+    def test_only_stock_input_then_twice_stable_top(self):
+        off=[(2,0,40)]; top=[(1,0,40)]
+        cmds=self.reset(iter([off,top,off,top,top]),iter(["123"]*5))
+        self.assertEqual(3,sum(c[:2]==("input","swipe") for c in cmds))
+        self.assertFalse(any(c[0] in ("am","env") for c in cmds))
+    def test_reject_restart_or_pixel_miss(self):
+        with self.assertRaisesRegex(ValueError,"process changed"):
+            self.reset(iter([]),iter(["321"]))
+        with self.assertRaisesRegex(ValueError,"stable original pixel"):
+            self.reset(iter([[(1,9,49)]]*4),iter(["123"]*4))
