@@ -168,7 +168,7 @@ enum PrivateOfflineSimulatorProof {
     private static var begun = false
     static func run() async {
         guard !begun, let phase = ProcessInfo.processInfo.environment["KAKALIST_PRIVATE_SESSION_FIXTURE"],
-              ["save","restore","browse"].contains(phase) else { return }
+              ["save","restore","browse","interrupt"].contains(phase) else { return }
         begun = true
         let fm = FileManager.default
         guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
@@ -205,7 +205,7 @@ enum PrivateOfflineSimulatorProof {
                 try await waitFor { bridge.index == 2 && bridge.paused && abs(bridge.position-3000) <= 100 }
                 bridge.pauseOrContinue()
                 try await waitFor { !bridge.paused && bridge.position > 3600 }
-            } else {
+            } else if phase == "browse" {
                 guard bridge.index == -1, bridge.status == "Idle",
                       let page=bridge.savedSets(after:""),let card=page.cards.first(where:{$0.count==3}),
                       let rows=bridge.savedRows(id:card.id),rows.count==3,rows[1].sameAs==0,rows[1].ready,
@@ -215,6 +215,38 @@ enum PrivateOfflineSimulatorProof {
                 guard !bridge.playSaved(id:String(repeating:"f",count:64),index:1) else{throw PrivateOfflineFiles.Failure.invalid}
                 let prior=bridge.position
                 try await waitFor {bridge.index==1 && !bridge.paused && bridge.position>prior+250}
+            } else {
+                // Stimulate the real original notification observers. The simulator is not a physical
+                // headset, phone call or Bluetooth route: no claim about the OS generating these events.
+                let session=AVAudioSession.sharedInstance()
+                let center=NotificationCenter.default
+                func interrupt(_ kind:AVAudioSession.InterruptionType,_ mayResume:Bool=false){
+                    center.post(name:AVAudioSession.interruptionNotification,object:session,userInfo:[
+                        AVAudioSessionInterruptionTypeKey:NSNumber(value:kind.rawValue),
+                        AVAudioSessionInterruptionOptionKey:NSNumber(value:mayResume ? AVAudioSession.InterruptionOptions.shouldResume.rawValue : 0)
+                    ])
+                }
+                func assertPaused() async throws{
+                    try await waitFor { bridge.index==1 && bridge.paused }
+                    let held=bridge.position
+                    try await Task.sleep(nanoseconds:700_000_000)
+                    guard bridge.index==1, bridge.paused, abs(bridge.position-held)<250 else {throw PrivateOfflineFiles.Failure.invalid}
+                }
+                guard bridge.index == -1, bridge.status == "Idle",
+                      let page=bridge.savedSets(after:""),let card=page.cards.first(where:{$0.count==3}),
+                      bridge.playSaved(id:card.id,index:1) else {throw PrivateOfflineFiles.Failure.invalid}
+                try await waitFor {bridge.index==1 && !bridge.paused && bridge.position>500}
+                interrupt(.began);try await assertPaused()
+                interrupt(.ended);try await assertPaused()
+                bridge.pauseOrContinue();try await waitFor {bridge.index==1 && !bridge.paused}
+                interrupt(.began);try await assertPaused()
+                let before=bridge.position;interrupt(.ended,true)
+                try await waitFor {bridge.index==1 && !bridge.paused && bridge.position>before+300}
+                interrupt(.began);try await assertPaused()
+                center.post(name:AVAudioSession.routeChangeNotification,object:session,userInfo:[
+                    AVAudioSessionRouteChangeReasonKey:NSNumber(value:AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue)
+                ])
+                interrupt(.ended,true);try await assertPaused()
             }
             try Data("\(phase) \(bridge.index) \(bridge.position) \(bridge.paused)".utf8)
                 .write(to: docs.appendingPathComponent("rust-offline-\(phase).ok"), options: .atomic)

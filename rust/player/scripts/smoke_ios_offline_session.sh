@@ -5,7 +5,7 @@ data=$(xcrun simctl get_app_container "$sim" "$id" data)
 # Never inspect a non-simulator container; no destructive cleanup of a real library or user's device.
 [[ "$data" == */CoreSimulator/Devices/"$sim"/data/Containers/Data/Application/* ]]
 docs="$data/Documents"
-for phase in save restore browse; do
+for phase in save restore browse interrupt; do
   [[ ! -e "$docs/rust-offline-$phase.ok" && ! -e "$docs/rust-offline-$phase.failed" ]]
   SIMCTL_CHILD_KAKALIST_PRIVATE_SESSION_FIXTURE="$phase" xcrun simctl launch --terminate-running-process "$sim" "$id" -iosOnboardingComplete YES
   for _ in {1..100}; do
@@ -18,7 +18,8 @@ import hashlib,pathlib,sys,time
 phase,docs,root=sys.argv[1:];root=pathlib.Path(root)
 tag,idx,position,paused=(pathlib.Path(docs)/f"rust-offline-{phase}.ok").read_text().split()
 assert tag==phase
-if phase=="browse": assert idx=="1" and paused=="false" and int(position)>750
+if phase=="interrupt": assert idx=="1" and paused=="true" and int(position)>800
+elif phase=="browse": assert idx=="1" and paused=="false" and int(position)>750
 else: assert idx=="2" and (paused=="true" and abs(int(position)-3000)<=100 if phase=="save" else paused=="false" and int(position)>3600)
 if phase=="save":
     for _ in range(20):
