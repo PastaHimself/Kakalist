@@ -65,6 +65,64 @@ fn validate(p: &Path, root: &Path) -> Option<String> {
     }
     Some(name.to_owned())
 }
+fn snapshot_id(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+fn snapshots(path: &str, after: &str) -> Option<String> {
+    let root = dir(path)?;
+    let lib = Library::open_existing(root.clone()).ok()?;
+    if !after.is_empty() && !snapshot_id(after) {
+        return None;
+    }
+    let mut entries = lib.list_bounded(1024).ok()?;
+    if !entries.warnings.is_empty() {
+        return None;
+    }
+    entries.entries.sort_by(|a, b| a.id.cmp(&b.id));
+    let eligible = entries
+        .entries
+        .into_iter()
+        .filter(|e| {
+            e.source.parent() == Some(root.join("media").as_path())
+                && (1..=48).contains(&e.tracks)
+                && e.id.as_str() > after
+        })
+        .take(25)
+        .collect::<Vec<_>>();
+    let mut r = format!("lists1 {}", u8::from(eligible.len() > 24));
+    for e in eligible.iter().take(24) {
+        r.push_str(&format!("\n{} {}", e.id, e.tracks));
+    }
+    Some(r)
+}
+fn preview(path: &str, id: &str) -> Option<String> {
+    if !snapshot_id(id) {
+        return None;
+    }
+    let root = dir(path)?;
+    let lib = Library::open_existing(root.clone()).ok()?;
+    let (entry, list) = lib.load(id).ok()?;
+    if entry.source.parent() != Some(root.join("media").as_path())
+        || !(1..=48).contains(&list.tracks().len())
+    {
+        return None;
+    }
+    let mut r = String::from("rows1");
+    let mut refs = Vec::<&str>::new();
+    for (i, t) in list.tracks().iter().enumerate() {
+        let name = t.reference();
+        if !audio_name(name) {
+            return None;
+        }
+        let group = refs.iter().position(|s| *s == name).unwrap_or(i);
+        refs.push(name);
+        let ok = validate(&root.join("media").join(name), &root).is_some();
+        r.push_str(&format!("\n{i} {group} {}", u8::from(ok)));
+    }
+    Some(r)
+}
 pub fn event(frame: &[u8]) -> Option<Vec<u8>> {
     if frame.len() > 8192 {
         return None;
@@ -74,9 +132,16 @@ pub fn event(frame: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let a: Vec<_> = text.split('\n').collect();
+    match a.as_slice() {
+        ["lists1", p, after] => return snapshots(p, after).map(String::into_bytes),
+        ["rows1", p, id] => return preview(p, id).map(String::into_bytes),
+        _ => (),
+    }
     let mut tbl = HANDLES.get_or_init(Default::default).lock().ok()?;
     let reply = match a.as_slice() {
-        ["start", path, idx, manifest] | ["restore", path, idx, manifest] => {
+        ["start", path, idx, manifest]
+        | ["restore", path, idx, manifest]
+        | ["saved1", path, idx, manifest] => {
             let restore = a[0] == "restore";
             if tbl.active.len() >= 4 {
                 return None;
@@ -88,6 +153,11 @@ pub fn event(frame: &[u8]) -> Option<Vec<u8>> {
                     return None;
                 }
                 Session::restore(&lib).ok()?
+            } else if a[0] == "saved1" {
+                if !snapshot_id(manifest) {
+                    return None;
+                }
+                Session::start(&lib, manifest, idx.parse().ok()?).ok()?
             } else {
                 let mp = root.join("media").join(manifest);
                 if manifest.len() != 36
@@ -176,6 +246,54 @@ pub fn event(frame: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[cfg(unix)]
+    fn mobile_browse_pages_are_stable_private_and_do_not_need_source_playlists() {
+        use std::{
+            os::unix::fs::PermissionsExt,
+            time::{SystemTime, UNIX_EPOCH},
+        };
+        let tmp = std::env::temp_dir().join(format!(
+            "kakalist-mobile-cards-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let root = tmp.join("kakalist-offline-v1");
+        let media = root.join("media");
+        fs::create_dir_all(&media).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let root = root.canonicalize().unwrap();
+        let root_s = root.to_str().unwrap();
+        let lib = Library::open_existing(root.clone()).unwrap();
+        let name = format!("{}.wav", "a".repeat(64));
+        let mut header = [0u8; 44];
+        header[..4].copy_from_slice(b"RIFF");
+        header[8..12].copy_from_slice(b"WAVE");
+        fs::write(media.join(&name), header).unwrap();
+        let mut ids = Vec::new();
+        for i in 0..26 {
+            let p = media.join(format!("{i:032x}.m3u"));
+            fs::write(&p, format!("{name}\n{name}\n")).unwrap();
+            ids.push(lib.import(&p).unwrap().entry.id);
+            fs::remove_file(p).unwrap();
+        }
+        ids.sort();
+        let page = snapshots(root_s, "").unwrap();
+        assert_eq!(page.lines().next(), Some("lists1 1"));
+        assert_eq!(page.lines().count(), 25);
+        assert_eq!(page.lines().last().unwrap(), format!("{} 2", ids[23]));
+        let last = snapshots(root_s, &ids[23]).unwrap();
+        assert_eq!(last, format!("lists1 0\n{} 2\n{} 2", ids[24], ids[25]));
+        assert_eq!(preview(root_s, &ids[0]).unwrap(), "rows1\n0 0 1\n1 0 1");
+        fs::remove_file(media.join(&name)).unwrap();
+        assert_eq!(preview(root_s, &ids[0]).unwrap(), "rows1\n0 0 0\n1 0 0");
+        assert!(snapshots(root_s, "../no").is_none() && preview(root_s, "../no").is_none());
+        assert!(!root.join("player-session-v1").exists());
+        fs::remove_dir_all(tmp).unwrap();
+    }
     #[test]
     fn rejects_malformed_name_and_frame_without_poisoning_the_table() {
         for s in ["", "x.wav", "../secret.wav", &("x".repeat(63) + "éabc")] {

@@ -136,10 +136,14 @@ jobs:
           ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -(2|3|4)' "$RUNNER_TEMP/test-result.txt"
 
           # Separate instrumentations AND an explicit process stop. Do not clear the app's private profile.
-          for pass in save restore; do
+          for pass in save restore browse; do
             adb shell am force-stop com.metrolist.music.debug
             adb shell am instrument -w -r -e syntheticPlayback 1 -e sessionPass "$pass" -e class com.metrolist.android.playback.RustLocalMediaSessionAndroidTest "$component" | tee "$RUNNER_TEMP/session-$pass.txt"
             grep -q 'OK (1 test)' "$RUNNER_TEMP/session-$pass.txt"
             grep -q 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/session-$pass.txt"
             ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -(2|3|4)' "$RUNNER_TEMP/session-$pass.txt"
+            grep -q "RUST_OFFLINE_MEDIA3_${pass^^}_OK" "$RUNNER_TEMP/session-$pass.txt" || {
+              # Android instrumentation streams stdout via logcat on some API levels; JUnit pass and process exit above remain mandatory.
+              adb logcat -d -s System.out:I | grep -F "RUST_OFFLINE_MEDIA3_${pass^^}_OK"
+            }
           done

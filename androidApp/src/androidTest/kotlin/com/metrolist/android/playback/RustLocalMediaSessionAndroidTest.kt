@@ -45,6 +45,28 @@ class RustLocalMediaSessionAndroidTest {
         }
     }
 
+    /** Perform actions through the real accessibility tree; never dispatch to the product click handler from the test. */
+    private fun clickAppLabel(label:String) {
+        val automation=inst.uiAutomation
+        val pkg=inst.targetContext.packageName
+        val end=SystemClock.elapsedRealtime()+20_000
+        fun find(node:android.view.accessibility.AccessibilityNodeInfo):android.view.accessibility.AccessibilityNodeInfo? {
+            if(node.packageName?.toString()!=pkg)return null
+            if(node.text?.toString()==label||node.contentDescription?.toString()==label)return node
+            for(i in 0 until node.childCount){val child=node.getChild(i)?:continue;val matched=find(child);if(matched!=null)return matched}
+            return null
+        }
+        while(SystemClock.elapsedRealtime()<end){
+            val root=automation.rootInActiveWindow
+            var node=root?.let(::find)
+            while(node!=null){
+                if(node.isEnabled&&node.isClickable&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return
+                node=node.parent
+            }
+            SystemClock.sleep(100)
+        }
+        fail("No enabled app control: "+label)
+    }
     private fun tone(file: File) {
         val rate = 8000
         val samples = rate * 6
@@ -102,6 +124,8 @@ class RustLocalMediaSessionAndroidTest {
         val launch =
             requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pass=InstrumentationRegistry.getArguments().getString("sessionPass")
+        if(pass=="browse")launch.action=com.metrolist.android.MainActivity.ACTION_LIBRARY
         val activity = inst.startActivitySync(launch)
         try {
             // Production deliberately stops MusicService if the asynchronous original App is not
@@ -133,7 +157,24 @@ class RustLocalMediaSessionAndroidTest {
             }
             val c = future.get(15, TimeUnit.SECONDS)
             control = c
-            val pass=InstrumentationRegistry.getArguments().getString("sessionPass")
+            if(pass=="browse"){
+                val root=RustOfflineCopies.root(context)
+                val prior=requireNotNull(com.metrolist.shared.playlistimport.RustOfflineSessionNative.saved(root)).cards.single()
+                assertEquals(3,prior.count);assertFalse(main{c.isPlaying})
+                val origin=File(context.cacheDir,"images").apply{mkdirs()}.resolve("another-private-fixture.wav")
+                try{
+                    tone(origin);val uri=androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".fileprovider",origin)
+                    val manifest=RustOfflineCopies.import(context,listOf(uri,uri))
+                    requireNotNull(com.metrolist.shared.playlistimport.RustOfflineSessionNative.open(root,manifest,0)).close()
+                }finally{origin.delete()}
+                assertEquals(2,requireNotNull(com.metrolist.shared.playlistimport.RustOfflineSessionNative.saved(root)).cards.size)
+                clickAppLabel("New playlist");clickAppLabel("Browse saved offline sets");clickAppLabel("Set "+prior.id.take(10)+" · 3 tracks")
+                assertFalse(main{c.isPlaying});clickAppLabel("Track 2 · same audio as track 1")
+                until("real Library opened chosen older duplicate"){svc.player.queueState.value.currentIndex==1 &&
+                    svc.player.currentSong.value?.playlistOccurrenceId=="native:"+prior.id+":1" && c.isPlaying && c.currentPosition>300}
+                main{svc.rustOffline.close();c.stop()};until("Media3 stops"){!c.isPlaying}
+                println("RUST_OFFLINE_MEDIA3_BROWSE_OK");return
+            }
             if(pass=="save" || pass=="restore"){
                 val root=RustOfflineCopies.root(context);val resume=pass=="restore";check(main{!c.isPlaying})
                 val manifest=if(!resume){

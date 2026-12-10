@@ -226,8 +226,17 @@ impl Library {
         Ok(self.root.join(format!("{id}.{EXT}")))
     }
     pub fn list(&self) -> io::Result<Index> {
+        self.list_bounded(usize::MAX)
+    }
+    pub(crate) fn list_bounded(&self, limit: usize) -> io::Result<Index> {
         let mut result = Index::default();
-        for next in fs::read_dir(&self.root)? {
+        for (n, next) in fs::read_dir(&self.root)?.enumerate() {
+            if n >= limit {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "too many library entries",
+                ));
+            }
             let path = next?.path();
             if path.extension().and_then(|s| s.to_str()) != Some(EXT) {
                 continue;

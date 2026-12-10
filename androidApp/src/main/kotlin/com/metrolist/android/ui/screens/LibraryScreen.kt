@@ -233,6 +233,9 @@ fun LibraryScreen(
         }
     }
     var showNewPlaylistMenu by remember { mutableStateOf(false) }
+    var showRustSaved by remember { mutableStateOf(false) }
+    if(showRustSaved && com.metrolist.android.BuildConfig.RUST_QUEUE_JNI)
+        RustSavedLibraryDialog(playerConnection){showRustSaved=false}
     var selectedFilter by
         remember {
             mutableStateOf(
@@ -855,7 +858,7 @@ fun LibraryScreen(
                 onDismissRequest = { showNewPlaylistMenu = false },
             ) {
                 DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
-                    RustOfflineLibraryActions(playerConnection){showNewPlaylistMenu=false}
+                    RustOfflineLibraryActions(playerConnection,{showNewPlaylistMenu=false;showRustSaved=true}){showNewPlaylistMenu=false}
                     DropdownMenuItem(
                         modifier = Modifier.tvFocusHighlight(groupedMenuItemShapes(0, 2).shape).navigationPopupSource(),
                         text = { Text(stringResource(Res.string.create_playlist)) },
