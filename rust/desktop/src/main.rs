@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod audio;
+mod mapper;
 use audio::Player;
 use eframe::egui;
 use kakalist_player::{
@@ -19,6 +20,9 @@ struct App {
     message: String,
     editing: bool,
     check: Option<u8>,
+    mapping: Option<mapper::Mapper>,
+    archived: bool,
+    export_path: Option<String>,
 }
 type R<T> = Result<T, String>;
 impl App {
@@ -34,6 +38,9 @@ impl App {
             message: "No account needed. Select a local playlist to begin.".into(),
             editing: false,
             check: None,
+            mapping: None,
+            archived: false,
+            export_path: None,
         };
         if let Err(e) = a.reload(None) {
             a.message = e;
@@ -41,7 +48,15 @@ impl App {
         a
     }
     fn reload(&mut self, id: Option<String>) -> R<()> {
-        let ix = self.lib.list().map_err(|e| e.to_string())?;
+        let ix = if self.archived {
+            self.lib.archived()
+        } else {
+            self.lib.list()
+        }
+        .map_err(|e| e.to_string())?;
+        self.selected = None;
+        self.list = None;
+        self.track = 0;
         self.entries = ix.entries;
         if !ix.warnings.is_empty() {
             self.message = format!("{} saved playlists could not be read.", ix.warnings.len());
@@ -56,6 +71,12 @@ impl App {
     }
     fn select(&mut self, i: usize) -> R<()> {
         let id = &self.entries.get(i).ok_or("Unknown playlist")?.id;
+        if self.archived {
+            self.selected = Some(i);
+            self.list = None;
+            self.track = 0;
+            return Ok(());
+        }
         let (_, p) = self.lib.load(id).map_err(|e| e.to_string())?;
         self.selected = Some(i);
         if p.tracks().len() > 512 {
@@ -72,12 +93,9 @@ impl App {
         }
         let file = if table::is_table(p) {
             let sheet = table::file(p).map_err(|e| e.to_string())?;
-            if !sheet.rows.first().is_some_and(|h| table::is_safe_header(h)) {
-                return Err(
-                    "Use the column mapper in kakalist start for third-party CSV/TSV.".into(),
-                );
-            }
-            self.lib.import_table(p, &sheet.hash, table::safe_mapping())
+            self.mapping = Some(mapper::Mapper::new(p.to_path_buf(), sheet)?);
+            self.message = "Map columns and confirm; no changes saved.".into();
+            return Ok(());
         } else if p
             .extension()
             .and_then(|e| e.to_str())
@@ -88,12 +106,82 @@ impl App {
             return Err("Choose an M3U/M3U8 or Kakalist safe CSV file.".into());
         }
         .map_err(|e| e.to_string())?;
+        self.archived = false;
         self.reload(Some(file.entry.id))?;
         self.message = format!("Imported {} tracks.", file.entry.tracks);
         self.path.clear();
         Ok(())
     }
+    fn confirm_mapping(&mut self) -> R<()> {
+        let m = self.mapping.as_ref().ok_or("No pending import.")?;
+        let result = m.mapping().and_then(|map| {
+            self.lib
+                .import_table(&m.path, &m.hash, map)
+                .map_err(|e| e.to_string())
+        });
+        match result {
+            Ok(saved) => {
+                self.mapping = None;
+                self.archived = false;
+                self.path.clear();
+                self.reload(Some(saved.entry.id))?;
+                self.message = format!("Imported {} tracks.", saved.entry.tracks);
+                Ok(())
+            }
+            Err(e) => {
+                if let Some(m) = &mut self.mapping {
+                    m.error = e.clone();
+                }
+                Err(e)
+            }
+        }
+    }
+    fn move_selected(&mut self) -> R<()> {
+        let id = &self
+            .entries
+            .get(self.selected.ok_or("Select a playlist first.")?)
+            .ok_or("No selection")?
+            .id;
+        if self.archived {
+            self.lib.restore_archived(id)
+        } else {
+            self.lib.archive(id)
+        }
+        .map_err(|e| e.to_string())?;
+        self.message = if self.archived {
+            "Restored selected playlist."
+        } else {
+            "Archived selected playlist."
+        }
+        .into();
+        self.reload(None)
+    }
+    fn browse_archive(&mut self) -> R<()> {
+        self.archived = !self.archived;
+        self.reload(None)?;
+        self.message = format!(
+            "{} {} playlists",
+            self.entries.len(),
+            if self.archived { "archived" } else { "saved" }
+        );
+        Ok(())
+    }
+    fn export(&mut self) -> R<()> {
+        let to = self.export_path.as_deref().ok_or("No destination")?;
+        let id = &self
+            .entries
+            .get(self.selected.ok_or("Select a playlist first.")?)
+            .ok_or("No selection")?
+            .id;
+        table::export_safe_csv(&self.lib, id, Path::new(to)).map_err(|e| e.to_string())?;
+        self.export_path = None;
+        self.message = "Exported safe CSV.".into();
+        Ok(())
+    }
     fn play(&mut self, restore: bool) -> R<()> {
+        if self.archived {
+            return Err("Restore archived playlists before playing.".into());
+        }
         if let Some(mut old) = self.player.take() {
             old.close()?;
         }
@@ -129,6 +217,164 @@ impl App {
         self.action(|s| f(s.player.as_mut().ok_or("No active playback.")?));
     }
 }
+impl App {
+    fn library_panel(&mut self, ctx: &egui::Context, u: &mut egui::Ui) {
+        u.heading("Kakalist Offline");
+        u.label("Local playlists • native WAV playback • no sign-in");
+        u.horizontal(|u| {
+            u.label("Playlist path");
+            let edit = u.text_edit_singleline(&mut self.path);
+            if ctx.input(|i| i.key_pressed(egui::Key::F2)) {
+                edit.request_focus();
+            }
+            self.editing = edit.has_focus();
+            if u.button("Import").clicked()
+                || edit.lost_focus() && u.input(|i| i.key_pressed(egui::Key::Enter))
+            {
+                ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+                self.action(Self::import);
+            }
+        });
+        u.label("F2: enter path   ↑/↓: choose track   Enter: play   Space: pause/resume   ←/→: seek 2 s   R: restore paused");
+        u.separator();
+        u.columns(2, |cols| {
+            cols[0].heading(if self.archived {
+                "Archived playlists"
+            } else {
+                "Saved playlists"
+            });
+            let mut next = None;
+            egui::ScrollArea::vertical()
+                .id_salt("lists")
+                .max_height(260.)
+                .show(&mut cols[0], |u| {
+                    for (i, e) in self.entries.iter().enumerate() {
+                        if u.selectable_label(self.selected == Some(i), e.name())
+                            .clicked()
+                        {
+                            next = Some(i);
+                        }
+                    }
+                });
+            if let Some(n) = next {
+                self.action(|s| s.select(n));
+            }
+            cols[1].heading("Tracks");
+            egui::ScrollArea::vertical()
+                .id_salt("tracks")
+                .max_height(260.)
+                .show(&mut cols[1], |u| {
+                    if let Some(p) = &self.list {
+                        for (i, t) in p.tracks().iter().enumerate() {
+                            if u.selectable_label(
+                                self.track == i,
+                                format!("{}. {}  {}  {}", i + 1, t.title(), t.artist(), t.album()),
+                            )
+                            .clicked()
+                            {
+                                self.track = i;
+                            }
+                        }
+                    }
+                });
+        });
+        u.separator();
+        let k =
+            |key| !self.editing && !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(key));
+        let (play, toggle, restore, left, right, up, down) = (
+            k(egui::Key::Enter),
+            k(egui::Key::Space),
+            k(egui::Key::R),
+            k(egui::Key::ArrowLeft),
+            k(egui::Key::ArrowRight),
+            k(egui::Key::ArrowUp),
+            k(egui::Key::ArrowDown),
+        );
+        if up {
+            self.track = self.track.saturating_sub(1);
+        }
+        if down {
+            self.track = (self.track + 1).min(
+                self.list
+                    .as_ref()
+                    .map_or(0, |p| p.tracks().len().saturating_sub(1)),
+            );
+        }
+        u.horizontal(|u| {
+            if u.button("Play selected").clicked() || play {
+                self.action(|s| s.play(false));
+            }
+            if u.button("Pause / Resume").clicked() || toggle {
+                self.control(Player::toggle);
+            }
+            if u.button("−2 seconds").clicked() || left {
+                self.control(|p| p.seek(-2000));
+            }
+            if u.button("+2 seconds").clicked() || right {
+                self.control(|p| p.seek(2000));
+            }
+            if u.button("Restore paused").clicked() || restore {
+                self.action(|s| s.play(true));
+            }
+        });
+        u.horizontal(|u| {
+            if u.button("Stop & save [S]").clicked()
+                || (!self.editing && u.input(|i| i.key_pressed(egui::Key::S)))
+            {
+                if let Some(mut p) = self.player.take() {
+                    self.action(|app| {
+                        p.close()?;
+                        app.message = "Stopped; listening position saved.".into();
+                        Ok(())
+                    });
+                }
+            }
+            if u.add_enabled(
+                !self.archived && self.selected.is_some(),
+                egui::Button::new("Export CSV [F4]"),
+            )
+            .clicked()
+                || (!self.archived
+                    && self.selected.is_some()
+                    && u.input(|i| i.key_pressed(egui::Key::F4)))
+            {
+                self.export_path = Some(String::new());
+                self.message = "New CSV destination.".into();
+            }
+            if u.button(if self.archived {
+                "Restore selected [F6]"
+            } else {
+                "Archive selected [F6]"
+            })
+            .clicked()
+                || u.input(|i| i.key_pressed(egui::Key::F6))
+            {
+                self.action(Self::move_selected);
+            }
+            if u.button(if self.archived {
+                "Saved playlists [F7]"
+            } else {
+                "Archived playlists [F7]"
+            })
+            .clicked()
+                || u.input(|i| i.key_pressed(egui::Key::F7))
+            {
+                self.action(Self::browse_archive);
+            }
+        });
+        let transport = self.player.as_ref().map(Player::label).unwrap_or_default();
+        u.label(&transport);
+        u.label(&self.message);
+        let status = if transport.is_empty() {
+            self.message.as_str()
+        } else {
+            &transport
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
+            "Kakalist Offline | {status}"
+        )));
+    }
+}
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         if let Some(p) = &mut self.player {
@@ -144,41 +390,62 @@ impl eframe::App for App {
                 }
             }
         }
-        egui::CentralPanel::default().show(ctx, |u| {
-
-            u.heading("Kakalist Offline");
-            u.label("Local playlists • native WAV playback • no sign-in");
-            u.horizontal(|u| {
-                u.label("Playlist path");
-                let edit=u.text_edit_singleline(&mut self.path);
-                if ctx.input(|i|i.key_pressed(egui::Key::F2)){edit.request_focus();}
-                self.editing=edit.has_focus();
-                if u.button("Import").clicked()||edit.lost_focus()&&u.input(|i|i.key_pressed(egui::Key::Enter)){ctx.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Enter));self.action(Self::import);}
+        if self.mapping.is_some() {
+            let mut confirm = false;
+            let mut cancel = false;
+            egui::CentralPanel::default().show(ctx, |u| {
+                let m = self.mapping.as_mut().unwrap();
+                u.heading("Map local CSV / TSV");
+                u.label("Preview only. Review columns before saving.");
+                for row in &m.preview {
+                    u.label(row);
+                }
+                u.checkbox(&mut m.header, "Skip first row (header)");
+                u.label(
+                    "Path, title, artist, album: four column numbers; 0 skips an optional field.",
+                );
+                let edit = u.text_edit_singleline(&mut m.spec);
+                if u.input(|i| i.key_pressed(egui::Key::F3)) {
+                    edit.request_focus();
+                }
+                confirm = u.button("Confirm import (Ctrl+Enter)").clicked()
+                    || u.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Enter));
+                cancel = u.button("Cancel (Esc)").clicked()
+                    || u.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+                u.label(&m.error);
             });
-            u.label("F2: enter path   ↑/↓: choose track   Enter: play   Space: pause/resume   ←/→: seek 2 s   R: restore paused");
-            u.separator();
-            u.columns(2,|cols|{
-                cols[0].heading("Saved playlists");
-                let mut next=None;egui::ScrollArea::vertical().id_salt("lists").max_height(260.).show(&mut cols[0],|u|{for(i,e)in self.entries.iter().enumerate(){if u.selectable_label(self.selected==Some(i),e.name()).clicked(){next=Some(i);}}});
-                if let Some(n)=next{self.action(|s|s.select(n));}
-                cols[1].heading("Tracks");egui::ScrollArea::vertical().id_salt("tracks").max_height(260.).show(&mut cols[1],|u|{if let Some(p)=&self.list{for(i,t)in p.tracks().iter().enumerate(){if u.selectable_label(self.track==i,format!("{}. {}",i+1,t.title())).clicked(){self.track=i;}}}});
-            });
-            u.separator();
-            let k=|key|!self.editing && !ctx.wants_keyboard_input()&&ctx.input(|i|i.key_pressed(key));
-            let(play,toggle,restore,left,right,up,down)=(k(egui::Key::Enter),k(egui::Key::Space),k(egui::Key::R),k(egui::Key::ArrowLeft),k(egui::Key::ArrowRight),k(egui::Key::ArrowUp),k(egui::Key::ArrowDown));
-            if up{self.track=self.track.saturating_sub(1);}
-                if down{self.track=(self.track+1).min(self.list.as_ref().map_or(0,|p|p.tracks().len().saturating_sub(1)));}
-            u.horizontal(|u| {
-                if u.button("Play selected").clicked()||play{self.action(|s|s.play(false));}
-                if u.button("Pause / Resume").clicked()||toggle{self.control(Player::toggle);}
-                if u.button("−2 seconds").clicked()||left{self.control(|p|p.seek(-2000));}
-                if u.button("+2 seconds").clicked()||right{self.control(|p|p.seek(2000));}
-                if u.button("Restore paused").clicked()||restore{self.action(|s|s.play(true));}});
-            let transport=self.player.as_ref().map(Player::label).unwrap_or_default();
-            u.label(&transport);
-            u.label(&self.message);
-            let status=if transport.is_empty(){self.message.as_str()}else{&transport};ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("Kakalist Offline | {status}")));
-        });
+            if cancel {
+                self.mapping = None;
+                self.message = "Import cancelled; library unchanged.".into();
+            } else if confirm {
+                self.action(Self::confirm_mapping);
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
+                "Kakalist Offline | {}",
+                self.message
+            )));
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        }
+        if self.export_path.is_some() {
+            let mut ok = false;
+            let mut cancel = false;
+            egui::CentralPanel::default().show(ctx,|u|{u.heading("Export spreadsheet-safe CSV");u.label("Enter a new .csv filename beside the original playlist. Existing files will not be replaced.");let ed=u.text_edit_singleline(self.export_path.as_mut().unwrap());ed.request_focus();
+                ok=u.button("Export (Enter)").clicked()||u.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Enter));cancel=u.button("Cancel (Esc)").clicked()||u.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Escape));u.label(&self.message);});
+            if cancel {
+                self.export_path = None;
+                self.message = "Export cancelled.".into();
+            } else if ok {
+                self.action(Self::export);
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
+                "Kakalist Offline | {}",
+                self.message
+            )));
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        }
+        egui::CentralPanel::default().show(ctx, |u| self.library_panel(ctx, u));
         if let Some(frame) = self.check.as_mut() {
             *frame = frame.saturating_add(1);
             if *frame == 3 {

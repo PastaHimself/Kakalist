@@ -8,5 +8,11 @@ license = "GPL-3.0-only"
 
 [dependencies]
 kakalist-player = { path = "../player" }
-eframe = { version = "=0.32.3", default-features = false, features = ["glow","default_fonts","x11","accesskit"] }
 rodio = { version = "=0.21.1", default-features = false, features = ["playback","wav"] }
+
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "=0.32.3", default-features = false, features = ["glow","default_fonts","x11","accesskit"] }
+# The stock Windows hosted display exposes OpenGL 1.1. Use native Direct3D instead of installing a third-party GPU driver.
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "=0.32.3", default-features = false, features = ["wgpu","default_fonts","accesskit"] }
+wgpu = { version = "=25.0.2", default-features = false, features = ["dx12","wgsl"] }
