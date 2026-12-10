@@ -166,3 +166,6 @@ mod tests {
         );
     }
 }
+
+/// Bounded local-only shelf service for an explicitly opted-in caller.
+pub mod local;
