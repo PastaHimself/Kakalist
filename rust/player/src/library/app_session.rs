@@ -159,7 +159,7 @@ impl ApplicationSessionV1 {
         };
         let (entry, list) = lib.load(id)?;
         let mut sha = Sha256::new();
-        list.write(&mut sha)?;
+        list.identity(&mut sha)?;
         let hash: [u8; 32] = sha.finalize().into();
         let refs: Vec<String> = list
             .tracks()

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const MAGIC: &[u8; 8] = b"KAKALIB\0";
-const VERSION: u32 = 1;
+
 const MAX_PATH: u32 = 64 * 1024;
 const COUNT_AT: u64 = 12;
 const EXT: &str = "kkl";
@@ -50,6 +50,7 @@ pub struct Entry {
     pub id: String,
     pub source: PathBuf,
     pub tracks: usize,
+    version: u32,
 }
 impl Entry {
     pub fn name(&self) -> String {
@@ -122,7 +123,8 @@ fn header(file: &mut File, id: &str) -> io::Result<Entry> {
         f.read_exact(&mut a)?;
         Ok(u32::from_be_bytes(a))
     }
-    if word(file)? != VERSION {
+    let version = word(file)?;
+    if !matches!(version, 1 | 2) {
         return Err(invalid(
             "unsupported snapshot version; data was not changed",
         ));
@@ -139,7 +141,15 @@ fn header(file: &mut File, id: &str) -> io::Result<Entry> {
     if !source.is_absolute() || s.contains('\0') || id_for(&s) != id {
         return Err(invalid("snapshot source does not match its identity"));
     }
+    if version == 2 {
+        let mut marker = [0; 8];
+        file.read_exact(&mut marker)?;
+        if &marker != b"KKTABLE1" || !(1..=512).contains(&tracks) {
+            return Err(invalid("invalid mapped snapshot"));
+        }
+    }
     Ok(Entry {
+        version,
         id: id.to_owned(),
         source,
         tracks,
@@ -239,7 +249,11 @@ impl Library {
     pub fn load(&self, id: &str) -> io::Result<(Entry, Playlist)> {
         let mut f = checked_file(&self.path(id)?)?;
         let e = header(&mut f, id)?;
-        let list = Playlist::read(f)?;
+        let list = if e.version == 2 {
+            crate::table::read_tracks(f, e.tracks)?
+        } else {
+            Playlist::read(f)?
+        };
         if list.tracks().len() != e.tracks {
             return Err(invalid("snapshot track count mismatch"));
         }
@@ -252,6 +266,43 @@ impl Library {
         &self,
         path: &Path,
         allowed: std::ops::RangeInclusive<usize>,
+    ) -> io::Result<Import> {
+        if crate::table::is_table(path) {
+            return Err(invalid("CSV/TSV requires explicit column mapping"));
+        }
+        self.store(path, 1, |source, out| {
+            let input = File::open(source)?;
+            let payload = out.stream_position()?;
+            let max = (MAX_CHARACTERS * 4 + 4) as u64;
+            if io::copy(&mut input.take(max + 1), out)? > max {
+                return Err(invalid("playlist exceeds size limit"));
+            }
+            out.seek(SeekFrom::Start(payload))?;
+            let n = Playlist::read(out)?.tracks().len();
+            if !allowed.contains(&n) {
+                return Err(invalid("playlist count outside this view's limit"));
+            }
+            Ok(n)
+        })
+    }
+    pub fn import_table(
+        &self,
+        path: &Path,
+        hash: &str,
+        map: crate::table::Mapping,
+    ) -> io::Result<Import> {
+        self.store(path, 2, |source, out| {
+            let tracks = crate::table::mapped(source, hash, &map)?;
+            out.write_all(b"KKTABLE1")?;
+            crate::table::write_tracks(&tracks, out)?;
+            Ok(tracks.len())
+        })
+    }
+    fn store(
+        &self,
+        path: &Path,
+        version: u32,
+        write: impl FnOnce(&Path, &mut File) -> io::Result<usize>,
     ) -> io::Result<Import> {
         let source = source_location(path)?;
         let s = source
@@ -281,23 +332,13 @@ impl Library {
         if !fs::metadata(&source)?.is_file() {
             return Err(invalid("source playlist must be a regular file"));
         }
-        let input = File::open(&source)?;
         let (temp, mut out) = staging(&self.root)?;
         out.write_all(MAGIC)?;
-        out.write_all(&VERSION.to_be_bytes())?;
+        out.write_all(&version.to_be_bytes())?;
         out.write_all(&0u32.to_be_bytes())?;
         out.write_all(&(s.len() as u32).to_be_bytes())?;
         out.write_all(s.as_bytes())?;
-        let payload = out.stream_position()?;
-        let max = (MAX_CHARACTERS * 4 + 4) as u64;
-        if io::copy(&mut input.take(max + 1), &mut out)? > max {
-            return Err(invalid("playlist exceeds size limit"));
-        }
-        out.seek(SeekFrom::Start(payload))?;
-        let tracks = Playlist::read(&mut out)?.tracks().len();
-        if !allowed.contains(&tracks) {
-            return Err(invalid("playlist count outside this view's limit"));
-        }
+        let tracks = write(&source, &mut out)?;
         out.seek(SeekFrom::Start(COUNT_AT))?;
         out.write_all(&(tracks as u32).to_be_bytes())?;
         out.sync_all()?;
@@ -306,7 +347,12 @@ impl Library {
         #[cfg(unix)]
         File::open(&self.root)?.sync_all()?;
         Ok(Import {
-            entry: Entry { id, source, tracks },
+            entry: Entry {
+                id,
+                source,
+                tracks,
+                version,
+            },
             replaced,
         })
     }

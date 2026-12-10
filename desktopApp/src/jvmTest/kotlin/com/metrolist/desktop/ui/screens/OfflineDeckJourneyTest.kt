@@ -56,6 +56,39 @@ class OfflineDeckJourneyTest {
             captured.set(null);edt{ui.start.doClick()};waitFor{ui.status.text.startsWith("Cannot complete")};assertNull(captured.get())
         }finally{edt{ui.window.dispose()};dir.toFile().deleteRecursively()}
     }
+    @Test fun explicitCsvMappingSurvivesRestartWithoutSourceAndRejectsUnsafeReplacement(){
+        val bin=System.getenv("KAKALIST_TEST_DECK_BIN");assumeTrue(bin!=null && !java.awt.GraphicsEnvironment.isHeadless())
+        val dir=Files.createTempDirectory("offline-deck-table");val profile=Files.createDirectory(dir.resolve("profile"),PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+        val media=Files.createDirectory(dir.resolve("media"));val source=media.resolve("Mapped.tsv")
+        val m=com.metrolist.shared.playlistimport.CsvColumnMapping(true,1,2,3,0)
+        val text="path\ttitle\tartist\talbum\tignored\r\na.wav\t\"Snow\r\n☃\"" + "\" art\"\t芸術家\tDisc 1\tPRIVATE-IGNORED\r\nb.wav\tTwo\tArtist\tDisc 2\tx\r\na.wav\tLast\tArtist\tDisc 3\ty\r\n"
+        val parsed=com.metrolist.shared.playlistimport.CsvPlaylist.parse(text)
+        val deck=OfflineDeck(CatalogEngine(bin!!,profile.toString()));val ready=java.util.concurrent.atomic.AtomicBoolean(false)
+        val queue=AtomicReference<OfflineDeckQueue>()
+        fun show()=edt{OfflineDeckWindow(null,deck,play={queue.set(it)},chooseTable={source},mapTable={_,_->if(ready.get())m else null}).also{it.show()}}
+        val original=byteArrayOf(0xff.toByte(),0xfe.toByte())+text.toByteArray(Charsets.UTF_16LE)
+        Files.write(source,original);wav(media.resolve("a.wav"),1234);wav(media.resolve("b.wav"),3456);wav(dir.resolve("outside.wav"),100)
+        var ui=show();try{
+            waitFor{ui.status.text=="0 saved playlists"};edt{ui.importTable.doClick()};waitFor{ui.status.text.startsWith("Import cancelled")};assertEquals(0,edt{ui.choices.model.size})
+            ready.set(true);edt{ui.importTable.doClick()};waitFor{ui.status.text=="1 saved playlists"}
+            val file=Files.list(profile).use{it.filter{p->p.toString().endsWith(".kkl")}.findFirst().get()};val id=file.fileName.toString().removeSuffix(".kkl");val snapshot=Files.readAllBytes(file)
+            assertFalse(String(snapshot,Charsets.UTF_8).contains("PRIVATE-IGNORED"));assertArrayEquals(original,Files.readAllBytes(source))
+            val preview=deck.call("csv-preview",source.toString())
+            for(ref in listOf("https://example.invalid/forbidden.wav","../outside.wav","missing.wav")){
+                Files.writeString(source,"path,title,artist,album\n$ref,No,No,No\n")
+                assertThrows(Exception::class.java){deck.table(source,preview,m)}
+                assertThrows(Exception::class.java){deck.table(source,deck.call("csv-preview",source.toString()),m)}
+                assertArrayEquals(snapshot,Files.readAllBytes(file))
+            }
+            edt{ui.window.dispose()};Files.delete(source);ui=show();waitFor{ui.choices.model.size==1}
+            edt{ui.choices.selectedIndex=0;ui.open.doClick()};waitFor{ui.tracks.model.size==3}
+            edt{ui.tracks.selectedIndex=2;ui.start.doClick()};waitFor{queue.get()!=null}
+            val q=queue.get();assertEquals(2,q.index);assertEquals(parsed.rows.drop(1).map{it[1]},q.songs.map{it.title})
+            assertEquals("芸術家",q.songs[0].artists.single().name);assertEquals("Disc 1",q.songs[0].album?.name)
+            assertEquals(q.songs[0].id,q.songs[2].id);assertNotEquals(q.songs[0].playlistOccurrenceId,q.songs[2].playlistOccurrenceId)
+            assertThrows(Exception::class.java){deck.call("import",source.toString())}
+        }finally{edt{ui.window.dispose()};dir.toFile().deleteRecursively()}
+    }
     @Test fun rejectsRemoteEscapeAndDisguisedManifestAndKeepsPreviousSnapshot(){
         val bin=System.getenv("KAKALIST_TEST_DECK_BIN");assumeTrue(bin!=null)
         val dir=Files.createTempDirectory("offline-deck-policy");val profile=Files.createDirectory(dir.resolve("profile"),PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))

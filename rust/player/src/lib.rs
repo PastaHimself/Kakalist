@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod playback;
 pub mod playlist;
+pub mod table;
 
 pub mod library;
 

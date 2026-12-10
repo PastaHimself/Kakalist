@@ -230,3 +230,22 @@ pub fn play_queue(
     }
     Ok(report)
 }
+
+pub(crate) fn audio_signature(p: &Path) -> bool {
+    let mut b = [0u8; 12];
+    let Some(ext) = p.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    if std::fs::File::open(p)
+        .and_then(|mut f| f.read_exact(&mut b))
+        .is_err()
+    {
+        return false;
+    }
+    match ext.to_ascii_lowercase().as_str() {
+        "wav" => &b[..4] == b"RIFF" && &b[8..] == b"WAVE",
+        "flac" => &b[..4] == b"fLaC",
+        "ogg" | "opus" => &b[..4] == b"OggS",
+        _ => false,
+    }
+}

@@ -14,6 +14,7 @@ pub struct Track {
     reference: String,
     title: String,
     artist: String,
+    album: String,
     // Preserve fractional EXTINF durations (and unknown "-1") without rounding.
     duration_label: Option<String>,
     has_label: bool,
@@ -24,6 +25,24 @@ impl Track {
     }
     pub fn title(&self) -> &str {
         &self.title
+    }
+    pub fn album(&self) -> &str {
+        &self.album
+    }
+    pub fn mapped(reference: String, title: String, artist: String, album: String) -> Self {
+        let title = if title.is_empty() {
+            reference_title(&reference).to_owned()
+        } else {
+            title
+        };
+        Self {
+            reference,
+            title,
+            artist,
+            album,
+            duration_label: Some("-1".into()),
+            has_label: true,
+        }
     }
     pub fn artist(&self) -> &str {
         &self.artist
@@ -38,8 +57,22 @@ impl Track {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Playlist {
     tracks: Vec<Track>,
+    mapped: bool,
 }
 impl Playlist {
+    pub(crate) fn mapped(tracks: Vec<Track>) -> Self {
+        Self {
+            tracks,
+            mapped: true,
+        }
+    }
+    pub(crate) fn identity(&self, mut out: impl Write) -> io::Result<()> {
+        if !self.mapped {
+            return self.write(out);
+        }
+        out.write_all(b"KKTABLE1")?;
+        crate::table::write_tracks(&self.tracks, &mut out)
+    }
     pub fn tracks(&self) -> &[Track] {
         &self.tracks
     }
@@ -105,6 +138,7 @@ impl Playlist {
                 let (artist, title) = metadata.unwrap_or_else(|| ("", reference_title(line)));
                 tracks.push(Track {
                     reference: line.to_owned(),
+                    album: String::new(),
                     artist: artist.to_owned(),
                     title: title.to_owned(),
                     duration_label: duration,
@@ -113,10 +147,24 @@ impl Playlist {
                 literal = false;
             }
         }
-        Ok(Self { tracks })
+        Ok(Self {
+            tracks,
+            mapped: false,
+        })
     }
     /// Normalize UTF-8 output. Unknown comments and non-track directives are not exported.
     pub fn write(&self, mut out: impl Write) -> io::Result<()> {
+        if self.tracks.iter().any(|t| {
+            [t.title(), t.artist(), t.reference()]
+                .iter()
+                .any(|s| s.contains(['\r', '\n', '\0']))
+                || !t.album().is_empty()
+                || t.reference().starts_with('#')
+        }) {
+            return Err(invalid(
+                "multiline metadata or comment-like path cannot be exported faithfully as M3U",
+            ));
+        }
         writeln!(out, "#EXTM3U")?;
         for t in &self.tracks {
             if let Some(duration) = &t.duration_label {
@@ -154,7 +202,7 @@ fn invalid(reason: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
 }
 
-fn decode(bytes: Vec<u8>, limit: usize) -> io::Result<String> {
+pub(crate) fn decode(bytes: Vec<u8>, limit: usize) -> io::Result<String> {
     let utf16 = if bytes.starts_with(&[0xFF, 0xFE]) {
         Some((2, true))
     } else if bytes.starts_with(&[0xFE, 0xFF]) {

@@ -1,7 +1,7 @@
 //! User-selected M3U snapshots in the existing private profile. No Room database or network.
 use crate::{
     library::Library,
-    playback::{LocalMedia, PathScope},
+    playback::{audio_signature, LocalMedia, PathScope},
 };
 use serde_json::{json, Value};
 use std::{
@@ -14,24 +14,6 @@ type R<T> = Result<T, Box<dyn Error>>;
 const LIMIT: usize = 512;
 // Do not feed a playlist/disguised remote manifest to a decoder merely on its file suffix.
 // This initial vertical slice deliberately accepts standalone WAV, FLAC, and Ogg only.
-fn audio_signature(p: &Path) -> bool {
-    let mut b = [0u8; 12];
-    let Some(ext) = p.extension().and_then(|e| e.to_str()) else {
-        return false;
-    };
-    if fs::File::open(p)
-        .and_then(|mut f| f.read_exact(&mut b))
-        .is_err()
-    {
-        return false;
-    }
-    match ext.to_ascii_lowercase().as_str() {
-        "wav" => &b[..4] == b"RIFF" && &b[8..] == b"WAVE",
-        "flac" => &b[..4] == b"fLaC",
-        "ogg" | "opus" => &b[..4] == b"OggS",
-        _ => false,
-    }
-}
 #[path = "offline_lrc.rs"]
 mod offline_lrc;
 pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
@@ -73,6 +55,47 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
             }
             json!({"v":1,"warnings":index.warnings.len(),"rows":index.entries.into_iter().map(|e|json!([e.id,e.name(),e.tracks])).collect::<Vec<_>>()})
         }
+        Some("csv-preview") => {
+            let sheet = crate::table::file(Path::new(value))?;
+            let preview: Vec<Vec<String>> = sheet
+                .rows
+                .iter()
+                .take(5)
+                .map(|r| r.iter().map(|c| c.chars().take(96).collect()).collect())
+                .collect();
+            json!({"v":1,"hash":sheet.hash,"columns":sheet.columns,"rows":preview})
+        }
+        Some("csv-import") => {
+            let spec: Value = serde_json::from_str(value)?;
+            let fields = spec.as_object().ok_or("invalid map")?;
+            if fields.len() != 7 {
+                return Err("invalid field count".into());
+            }
+            let idx = |k: &str| -> R<Option<usize>> {
+                let i = fields
+                    .get(k)
+                    .and_then(Value::as_i64)
+                    .ok_or("invalid column")?;
+                match i {
+                    -1 => Ok(None),
+                    0..=63 => Ok(Some(i as usize)),
+                    _ => Err("invalid column".into()),
+                }
+            };
+            let mapping = crate::table::Mapping {
+                header: spec["header"].as_bool().ok_or("invalid header")?,
+                path: idx("url")?.ok_or("choose a local media path")?,
+                title: idx("title")?,
+                artist: idx("artist")?,
+                album: idx("album")?,
+            };
+            let x = lib.import_table(
+                Path::new(spec["path"].as_str().ok_or("invalid path")?),
+                spec["hash"].as_str().ok_or("invalid preview")?,
+                mapping,
+            )?;
+            json!({"v":1,"id":x.entry.id,"count":x.entry.tracks,"replaced":x.replaced})
+        }
         Some("import") => {
             let p = Path::new(value);
             let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
@@ -95,14 +118,13 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
             let queue = q["op"] == "queue";
             use sha2::{Digest, Sha256};
             let mut digest = Sha256::new();
-            p.write(&mut digest)?;
+            p.identity(&mut digest)?;
             let fingerprint = format!("{:x}", digest.finalize());
             let mut rows = vec![];
             for (i, t) in p.tracks().iter().enumerate() {
                 let path = media.resolve(t.reference()).ok();
                 let playable = path.as_deref().is_some_and(audio_signature);
-                let mut row =
-                    json!({"ordinal":i,"title":t.title(),"artist":t.artist(),"available":playable});
+                let mut row = json!({"ordinal":i,"title":t.title(),"artist":t.artist(),"album":t.album(),"available":playable});
                 if queue {
                     if !playable {
                         return Err(
