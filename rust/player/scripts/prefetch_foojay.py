@@ -47,19 +47,15 @@ def marker(repo,plugin):
         version,group,impl,origins=ANDROID_ROOT_MARKERS[plugin]
     artifact=plugin+".gradle.plugin"
     path=f"{plugin.replace('.','/')}/{artifact}/{version}/{artifact}-{version}.pom"
-    for n,(origin,digest) in enumerate(origins):
-        host=urllib.parse.urlsplit(origin).hostname
-        try:
-            with urllib.request.urlopen(origin+path,timeout=15) as r:
-                u=urllib.parse.urlsplit(r.geturl())
-                if (u.scheme,u.hostname)!=("https",host):raise ValueError("unexpected marker origin")
-                b=r.read(16385)
-            if len(b)>16384 or hashlib.sha256(b).hexdigest()!=digest:raise ValueError("plugin marker digest mismatch")
-            tree=ET.fromstring(b);deps=tree.findall("{*}dependencies/{*}dependency")
-            if len(deps)!=1 or [deps[0].findtext("{*}"+k) for k in ("groupId","artifactId","version")]!=[group,impl,version]:raise ValueError("unexpected plugin marker implementation")
-            target=repo/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b);return
-        except OSError:
-            if n==len(origins)-1:raise
+    # These are inert upstream coordinate metadata, not implementations. Use a
+    # tracked, unmodified snapshot to avoid 13 throttled network requests per job.
+    b=(pathlib.Path(__file__).with_name("pinned_markers")/(plugin+".pom")).read_bytes()
+    if len(b)>16384 or hashlib.sha256(b).hexdigest() not in {digest for _,digest in origins}:
+        raise ValueError(f"{plugin}: pinned plugin marker digest mismatch")
+    tree=ET.fromstring(b);deps=tree.findall("{*}dependencies/{*}dependency")
+    if len(deps)!=1 or [deps[0].findtext("{*}"+k) for k in ("groupId","artifactId","version")]!=[group,impl,version]:
+        raise ValueError(f"{plugin}: unexpected plugin marker implementation")
+    target=repo/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b)
 
 def main(root,with_scan_plugin=False,with_kotlin_marker=False,with_android_marker=False):
     root.mkdir(parents=True,exist_ok=False);repo=root/"repository"
