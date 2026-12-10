@@ -22,6 +22,7 @@ wgpu = { version = "=25.0.2", default-features = false, features = ["dx12","wgsl
 [features]
 default = []
 fixture-search = []
+fixture-audio = ["kakalist-player/fixture-audio"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Existing accessibility dependency, pinned; no additional provider or network service.

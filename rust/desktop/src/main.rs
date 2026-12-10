@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 mod audio;
+#[cfg(feature="fixture-audio")]
+mod remote_audio;
 mod decode;
 mod discovery;
 mod mapper;
@@ -14,6 +16,8 @@ use kakalist_player::{
 };
 use std::{path::Path, time::Duration};
 struct App {
+    #[cfg(feature="fixture-audio")]
+    remote:Option<remote_audio::Remote>,
     lib: Library,
     entries: Vec<Entry>,
     selected: Option<usize>,
@@ -36,6 +40,8 @@ type R<T> = Result<T, String>;
 impl App {
     fn new(lib: Library) -> Self {
         let mut a = Self {
+            #[cfg(feature="fixture-audio")]
+            remote:None,
             lib,
             entries: vec![],
             selected: None,
@@ -435,6 +441,8 @@ impl App {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        #[cfg(feature="fixture-audio")]
+        if let Some(r)=self.remote.as_mut(){r.draw(ctx);return;}
         if let Some(p) = &mut self.player {
             match p.tick() {
                 Ok(true) => (),
@@ -548,7 +556,7 @@ impl eframe::App for App {
 fn main() -> eframe::Result {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if matches!(args.as_slice(), [f] if f == "--build-info") {
-        let kind = if cfg!(feature = "fixture-search") {
+        let kind = if cfg!(any(feature = "fixture-search",feature="fixture-audio")) {
             "fixture"
         } else {
             "normal"
@@ -563,6 +571,10 @@ fn main() -> eframe::Result {
     let fixture = matches!(args.as_slice(),[f] if f=="--fixture-search");
     #[cfg(not(feature = "fixture-search"))]
     let fixture = false;
+    #[cfg(feature="fixture-audio")]
+    let audio_port=match args.as_slice(){[f,p] if f=="--fixture-audio"=>p.to_str().and_then(|v|v.parse::<u16>().ok()).filter(|v|*v>=1024),_=>None};
+    #[cfg(not(feature="fixture-audio"))]
+    let audio_port:Option<u16>=None;
     let check = matches!(args.as_slice(),[f,_] if f=="--check-window");
     let lib = if check {
         let path = Path::new(&args[1]);
@@ -578,7 +590,7 @@ fn main() -> eframe::Result {
                 Err(std::io::Error::other("profile must be empty"))
             }
         })
-    } else if args.is_empty() || fixture {
+    } else if args.is_empty() || fixture || audio_port.is_some() {
         Library::open_default()
     } else {
         return Err(eframe::Error::AppCreation("usage: kakalist-desktop".into()));
@@ -592,6 +604,8 @@ fn main() -> eframe::Result {
         },
         Box::new(move |_| {
             let mut app = App::new(lib);
+            #[cfg(feature="fixture-audio")]
+            if let Some(port)=audio_port{app.remote=Some(remote_audio::Remote::new(port));}
             app.check = check.then_some(0);
             #[cfg(feature = "fixture-search")]
             if fixture {

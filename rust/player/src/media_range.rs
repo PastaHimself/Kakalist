@@ -198,3 +198,37 @@ mod tests {
         assert!(usable("8.8.8.8".parse().unwrap()));
     }
 }
+
+// QA-only closed origin. Neither the production CLI nor its normal GUI includes this entry point.
+// One bounded full representation via a standards-based Range GET; not adaptive/continuous streaming.
+#[cfg(feature = "fixture-audio")]
+pub fn fixture_wave(port: u16) -> io::Result<Vec<u8>> {
+    const LIMIT: u64 = 512 * 1024;
+    if port < 1024 {
+        return Err(invalid());
+    }
+    let url = format!("http://127.0.0.1:{port}/generated.wav");
+    let mut req = b"KKARG1\r\n".to_vec();
+    req.extend(0u64.to_be_bytes());
+    req.extend((LIMIT - 1).to_be_bytes());
+    req.extend((url.len() as u32).to_be_bytes());
+    req.extend(url.as_bytes());
+    let mut out = vec![];
+    bridge(req.as_slice(), &mut out, |s| {
+        if s != url {
+            return Err(invalid());
+        }
+        Ok(ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(4))
+            .redirects(0)
+            .build())
+    })?;
+    if out.len() < 34 || &out[..10] != b"KKRNG1\r\n\x00\xce" {
+        return Err(invalid());
+    }
+    let total = u64::from_be_bytes(out[26..34].try_into().map_err(|_| invalid())?);
+    if total > LIMIT || total as usize != out.len() - 34 {
+        return Err(invalid());
+    }
+    Ok(out.split_off(34))
+}

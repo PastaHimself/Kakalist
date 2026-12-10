@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [features]
 default = []
+fixture-audio = ["native-http"]
 room-library = ["dep:rusqlite", "dep:serde_json", "dep:zip", "dep:serde"]
 native-http = ["dep:ureq", "dep:serde_json"]
 x11-ui = ["dep:x11rb", "dep:swash", "dep:serde_json"]

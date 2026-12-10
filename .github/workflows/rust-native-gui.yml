@@ -91,3 +91,10 @@ jobs:
           cargo +1.89.0 build --locked --features fixture-search
           # Root creates only the disposable network namespace; the application still runs as the unprivileged runner.
           sudo unshare -n runuser -u "$(id -un)" -- xvfb-run -a python3 scripts/discovery_window.py target/debug/kakalist-desktop
+
+      - name: Verify opt-in generated HTTP Range audio, seek and EOF against independent loopback PCM
+        if: runner.os == 'Linux'
+        working-directory: rust/desktop
+        run: |
+          cargo +1.89.0 build --locked --features fixture-audio
+          scripts/linux_window.sh target/debug/kakalist-desktop --remote
