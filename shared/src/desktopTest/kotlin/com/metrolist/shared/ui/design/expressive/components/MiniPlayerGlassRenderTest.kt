@@ -15,6 +15,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -85,6 +86,9 @@ class MiniPlayerGlassRenderTest {
                     }
                     val pixels = ImageIO.read(ByteArrayInputStream(bytes))
                     // Clear strip above the controls, inside the actual clipped player (no text or artwork).
+                    // Missing artwork gets the static K sleeve, not an empty tile or an image request.
+                    val mark = (if (dark) nightGlass else dayGlass).action.toArgb()
+                    assertTrue((25..55).sumOf { x -> (32..64).count { y -> pixels.getRGB(x, y) == mark } } > 12)
                     val left = pixels.getRGB(85, 22)
                     val right = pixels.getRGB(267, 22)
                     assertNotEquals(pixels.getRGB(1, 1), left)

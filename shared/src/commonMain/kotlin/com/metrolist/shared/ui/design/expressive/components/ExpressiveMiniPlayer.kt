@@ -11,6 +11,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -48,8 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -301,12 +304,25 @@ fun ExpressiveMiniPlayer(
                                     .fillMaxSize()
                                     .graphicsLayer { rotationZ = -artworkShapeRotation },
                         ) {
-                            AsyncImage(
-                                url = song.previewThumbnailUrl,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
+                            if (ink != null && song.previewThumbnailUrl.isNullOrBlank()) {
+                                // An own-brand sleeve when a local track has no cover; do not start an image request.
+                                Box(Modifier.fillMaxSize().background(ink.sideButton), contentAlignment = Alignment.Center) {
+                                    Canvas(Modifier.fillMaxSize(0.52f)) {
+                                        val stem = Offset(size.width * 0.22f, size.height * 0.5f)
+                                        val stroke = size.minDimension * 0.12f
+                                        drawLine(ink.action, stem.copy(y = size.height * 0.1f), stem.copy(y = size.height * 0.9f), stroke, StrokeCap.Round)
+                                        drawLine(ink.action, stem, Offset(size.width * 0.78f, size.height * 0.1f), stroke, StrokeCap.Round)
+                                        drawLine(ink.action, stem, Offset(size.width * 0.78f, size.height * 0.9f), stroke, StrokeCap.Round)
+                                    }
+                                }
+                            } else {
+                                AsyncImage(
+                                    url = song.previewThumbnailUrl,
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
                             // Darkens the artwork only behind the white loading indicator.
                             if (showProgress && isLoading && active) {
                                 Box(
