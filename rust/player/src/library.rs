@@ -259,6 +259,19 @@ impl Library {
         }
         Ok((e, list))
     }
+    /// User-facing offline views share one scoped, bounded M3U import operation.
+    pub fn import_offline_m3u(&self, path: &Path) -> io::Result<Import> {
+        if !path.is_absolute()
+            || !path
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("m3u") || e.eq_ignore_ascii_case("m3u8"))
+            || !fs::symlink_metadata(path)?.is_file()
+        {
+            return Err(invalid("choose a local non-symlink M3U file"));
+        }
+        self.import_with_count(path, 1..=512)
+    }
     pub fn import(&self, path: &Path) -> io::Result<Import> {
         self.import_with_count(path, 0..=crate::playlist::MAX_TRACKS)
     }

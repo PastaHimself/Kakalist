@@ -6,7 +6,6 @@ use crate::{
 use serde_json::{json, Value};
 use std::{
     error::Error,
-    fs,
     io::{Read, Write},
     path::{Path, PathBuf},
 };
@@ -111,15 +110,7 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
         }
         Some("import") => {
             let p = Path::new(value);
-            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
-            if !p.is_absolute()
-                || !(ext.eq_ignore_ascii_case("m3u") || ext.eq_ignore_ascii_case("m3u8"))
-                || !fs::symlink_metadata(p)?.file_type().is_file()
-            {
-                return Err("choose a local M3U file".into());
-            }
-            // Check the UI capacity before committing a replacement; do not change a valid previous snapshot on rejection.
-            let x = lib.import_with_count(p, 1..=LIMIT)?;
+            let x = lib.import_offline_m3u(p)?;
             json!({"v":1,"id":x.entry.id,"count":x.entry.tracks,"replaced":x.replaced})
         }
         Some("tracks" | "queue") => {

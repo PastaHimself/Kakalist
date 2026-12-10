@@ -1,0 +1,51 @@
+name: Rust native offline graphical app
+on:
+  pull_request:
+    paths:
+      - 'rust/desktop/**'
+      - 'rust/player/**'
+      - '.github/workflows/rust-native-gui.yml'
+permissions:
+  contents: read
+concurrency:
+  group: rust-native-gui-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  native-window:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Linux native graphics and private audio test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasound2-dev libxkbcommon-x11-0 libgl1-mesa-dri libglx-mesa0 xvfb xauth xdotool pulseaudio pulseaudio-utils libasound2-plugins
+      - name: Build the actual native frontend from its own lockfile
+        shell: bash
+        working-directory: rust/desktop
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal
+          cargo +1.89.0 build --locked
+      - name: Launch and verify nonblank actual rendered client surface
+        shell: bash
+        run: |
+          set -eu
+          exe=rust/desktop/target/debug/kakalist-desktop
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python rust/desktop/scripts/native_window.py "$exe.exe"
+          elif [[ "$RUNNER_OS" == Linux ]]; then
+            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 rust/desktop/scripts/native_window.py "$exe"
+          else
+            python3 rust/desktop/scripts/native_window.py "$exe"
+          fi
+      - name: Actual Linux window controls, independent PCM, private two-process resume
+        if: runner.os == 'Linux'
+        run: rust/desktop/scripts/linux_window.sh rust/desktop/target/debug/kakalist-desktop
