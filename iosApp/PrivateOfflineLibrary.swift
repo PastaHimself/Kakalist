@@ -162,13 +162,29 @@ private struct SavedOfflineSetsView: View {
 }
 
 #if DEBUG && targetEnvironment(simulator)
+// Four fixed phases only, no user-path argument and no production entry point.
+enum OfflineFixtureDiagnostics {
+    static var phase: String? {
+        let prefix = "--kakalist-offline-proof="
+        guard let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(prefix) }) else { return nil }
+        let p = String(arg.dropFirst(prefix.count))
+        return ["save","restore","browse","interrupt"].contains(p) ? p : nil
+    }
+    static func stage(_ step: String) {
+        guard let phase,
+              let docs = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                       appropriateFor: nil, create: true) else { return }
+        // Only constant status names, never URLs, track names, tokens or exception text.
+        try? Data(step.utf8).write(to: docs.appendingPathComponent("rust-offline-" + phase + ".stage"), options: .atomic)
+    }
+}
 // Disposable CI simulator only; never accepts a file, account, URL or command from a caller.
 @MainActor
 enum PrivateOfflineSimulatorProof {
     private static var begun = false
     static func run() async {
-        guard !begun, let phase = ProcessInfo.processInfo.environment["KAKALIST_PRIVATE_SESSION_FIXTURE"],
-              ["save","restore","browse","interrupt"].contains(phase) else { return }
+        guard !begun, let phase = OfflineFixtureDiagnostics.phase else { return }
+        OfflineFixtureDiagnostics.stage("view-task")
         begun = true
         let fm = FileManager.default
         guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
@@ -181,6 +197,7 @@ enum PrivateOfflineSimulatorProof {
         }
         do {
             try await waitFor { bridge.ready }
+            OfflineFixtureDiagnostics.stage("controller-ready")
             if phase == "save" {
                 let file = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
                 let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
@@ -192,9 +209,13 @@ enum PrivateOfflineSimulatorProof {
                     let wav = try AVAudioFile(forWriting: file, settings: [AVFormatIDKey:kAudioFormatLinearPCM, AVSampleRateKey:16000, AVNumberOfChannelsKey:1, AVLinearPCMBitDepthKey:16, AVLinearPCMIsFloatKey:false, AVLinearPCMIsBigEndianKey:false])
                     try wav.write(from: buf)
                 }
+                OfflineFixtureDiagnostics.stage("wave-written")
                 let name = try PrivateOfflineFiles.copy([file,file,file]); try fm.removeItem(at: file)
+                OfflineFixtureDiagnostics.stage("private-copy")
                 bridge.start(manifest: name, index: 2)
+                OfflineFixtureDiagnostics.stage("start-returned")
                 try await waitFor { bridge.index == 2 && !bridge.paused && bridge.position > 500 }
+                OfflineFixtureDiagnostics.stage("play-progressed")
                 bridge.pauseOrContinue(); try await waitFor { bridge.paused }
                 bridge.seek(position: 3000)
                 try await waitFor { bridge.paused && abs(bridge.position-3000) <= 100 }

@@ -6,13 +6,22 @@ data=$(xcrun simctl get_app_container "$sim" "$id" data)
 [[ "$data" == */CoreSimulator/Devices/"$sim"/data/Containers/Data/Application/* ]]
 docs="$data/Documents"
 for phase in save restore browse interrupt; do
-  [[ ! -e "$docs/rust-offline-$phase.ok" && ! -e "$docs/rust-offline-$phase.failed" ]]
-  SIMCTL_CHILD_KAKALIST_PRIVATE_SESSION_FIXTURE="$phase" xcrun simctl launch --terminate-running-process "$sim" "$id" -iosOnboardingComplete YES
-  for _ in {1..100}; do
+  [[ ! -e "$docs/rust-offline-$phase.ok" && ! -e "$docs/rust-offline-$phase.failed" && ! -e "$docs/rust-offline-$phase.stage" ]]
+  xcrun simctl launch "$sim" "$id" "--kakalist-offline-proof=$phase" -iosOnboardingComplete YES
+  for _ in {1..180}; do
     [[ ! -f "$docs/rust-offline-$phase.failed" ]] || { cat "$docs/rust-offline-$phase.failed"; exit 1; }
     [[ ! -f "$docs/rust-offline-$phase.ok" ]] || break
     sleep 1
   done
+  if [[ ! -s "$docs/rust-offline-$phase.ok" ]]; then
+    stage=not-entered
+    if [[ -f "$docs/rust-offline-$phase.stage" ]]; then
+      read -r stage <"$docs/rust-offline-$phase.stage" || :
+      case "$stage" in app-init|view-task|controller-ready|wave-written|private-copy|start-returned|play-progressed) ;; *) stage=unknown;; esac
+    fi
+    echo "Missing required $phase result; last confirmed app stage=$stage" >&2
+    exit 1
+  fi
   python3 - "$phase" "$docs" "$data/Library/Application Support/kakalist-offline-v1" <<'PY'
 import hashlib,pathlib,sys,time
 phase,docs,root=sys.argv[1:];root=pathlib.Path(root)

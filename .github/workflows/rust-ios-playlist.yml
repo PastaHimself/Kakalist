@@ -80,7 +80,7 @@ jobs:
           app=$(find "$RUNNER_TEMP/kakalist-ios-build/Build/Products/Debug-iphonesimulator" -maxdepth 1 -type d -name '*.app' -print -quit)
           test -n "$app"; id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
           xcrun simctl install "$KAKALIST_SIM" "$app"
-          xcrun simctl launch "$KAKALIST_SIM" "$id"
+          # The smoke script launches the real app itself. Never kill its first launch during initialization.
           rust/player/scripts/smoke_ios_offline_session.sh "$KAKALIST_SIM" "$id"
       - name: Shut down disposable simulator
         if: always() && env.KAKALIST_SIM != ''

@@ -19,6 +19,9 @@ struct MetrolistApp: App {
     @UIApplicationDelegateAdaptor(AutomaticBackupAppDelegate.self) private var appDelegate
 
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        OfflineFixtureDiagnostics.stage("app-init")
+        #endif
         IosCrashRecovery.shared.install()
         NSSetUncaughtExceptionHandler { exception in
             IosCrashRecovery.shared.recordNative(message: "\(exception.name.rawValue): \(exception.reason ?? "")\n\(exception.callStackSymbols.joined(separator: "\n"))")
