@@ -1,13 +1,27 @@
 //! The session service owns the queue and durable cursor; this adapter reports Rodio source positions.
+use crate::decode::Prepared;
 use kakalist_player::{library::app_session::ApplicationSessionV1, transport::Phase};
-use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
-use std::{fs::File, io::Read, time::Duration};
+use rodio::{OutputStream, OutputStreamBuilder, Sink};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+    thread,
+    time::Duration,
+};
 type R<T> = Result<T, String>;
+type DecodeJob = (
+    Arc<AtomicBool>,
+    thread::JoinHandle<()>,
+    mpsc::Receiver<R<Prepared>>,
+);
 pub struct Player {
     session: ApplicationSessionV1,
     sink: Sink,
     stream: OutputStream,
     ready: bool,
+    worker: Option<DecodeJob>,
 }
 impl Player {
     pub fn new(session: ApplicationSessionV1) -> R<Self> {
@@ -20,6 +34,7 @@ impl Player {
             sink,
             stream,
             ready: false,
+            worker: None,
         };
         p.load()?;
         Ok(p)
@@ -27,19 +42,27 @@ impl Player {
     fn load(&mut self) -> R<()> {
         self.ready = false;
         let path = self.session.media()?;
-        let mut f = File::open(&path).map_err(|_| "Local media is missing")?;
-        if f.metadata().map_err(|_| "Cannot inspect media")?.len() > 512 * 1024 * 1024 {
-            return Err("Media exceeds WAV file size limit".into());
+        self.sink.stop();
+        self.cancel_worker();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let (tx, rx) = mpsc::sync_channel(1);
+        let worker = thread::Builder::new()
+            .name("local-verified-decode".into())
+            .spawn(move || {
+                let _ = tx.send(crate::decode::prepare(&path, &flag));
+            })
+            .map_err(|_| "Cannot start local decoder")?;
+        self.worker = Some((cancel, worker, rx));
+        Ok(())
+    }
+    fn cancel_worker(&mut self) {
+        if let Some((c, w, _)) = self.worker.take() {
+            c.store(true, Ordering::Relaxed);
+            let _ = w.join();
         }
-        let mut sig = [0u8; 12];
-        f.read_exact(&mut sig)
-            .map_err(|_| "Cannot read WAV header")?;
-        if &sig[..4] != b"RIFF" || &sig[8..] != b"WAVE" {
-            return Err("Choose a standalone local WAV file for the native player".into());
-        }
-        use std::io::Seek;
-        f.rewind().map_err(|_| "Cannot rewind file")?;
-        let decoder = Decoder::try_from(f).map_err(|e| format!("Cannot decode WAV: {e}"))?;
+    }
+    fn install(&mut self, decoder: Prepared) -> R<()> {
         let duration = decoder
             .total_duration()
             .ok_or("WAV duration unavailable")?
@@ -73,6 +96,20 @@ impl Player {
             .map_err(|_| "Cannot save local position".into())
     }
     pub fn tick(&mut self) -> R<bool> {
+        if let Some((_, _, rx)) = &self.worker {
+            match rx.try_recv() {
+                Ok(data) => {
+                    self.cancel_worker();
+                    self.install(data?)?;
+                }
+                Err(mpsc::TryRecvError::Empty) => return Ok(true),
+                Err(_) => {
+                    return Err(
+                        "Local decoder stopped unexpectedly; next track not started.".into(),
+                    )
+                }
+            }
+        }
         if !self.sink.empty() {
             self.observe()?;
             return Ok(true);
@@ -89,6 +126,9 @@ impl Player {
         }
     }
     pub fn toggle(&mut self) -> R<()> {
+        if !self.ready {
+            return Err("Track is still loading.".into());
+        }
         let paused = !self.sink.is_paused();
         if paused {
             self.sink.pause()
@@ -100,6 +140,9 @@ impl Player {
         self.session.flush().map_err(|e| e.to_string())
     }
     pub fn seek(&mut self, delta: i64) -> R<()> {
+        if !self.ready {
+            return Err("Track is still loading.".into());
+        }
         if let Some(to) = self.session.seek(delta) {
             self.sink
                 .try_seek(Duration::from_millis(to))
@@ -121,7 +164,9 @@ impl Player {
             "Track {}/{} | {} | {} ms",
             self.session.index() + 1,
             self.session.count(),
-            if self.sink.is_paused() {
+            if !self.ready {
+                "Loading"
+            } else if self.sink.is_paused() {
                 "Paused"
             } else {
                 "Playing"
@@ -132,6 +177,7 @@ impl Player {
 }
 impl Drop for Player {
     fn drop(&mut self) {
+        self.cancel_worker();
         let _ = self.close();
         self.sink.stop();
     }

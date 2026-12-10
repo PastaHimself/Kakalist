@@ -1,5 +1,5 @@
 """Drive the actual native desktop app in a disposable X11 + private audio session; no test API in the product."""
-import csv,array,importlib.util,os,re,struct,subprocess as sp,sys,time,wave
+import math,csv,array,importlib.util,os,re,struct,subprocess as sp,sys,time,wave
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("xhelper",Path(__file__).resolve().parents[2]/"player/scripts/smoke_x11.py")
 helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
@@ -64,6 +64,41 @@ def main(binary,root):
         key("Down","Down","Return");wait(w,"Track 3/3 | Playing");off=capture.stat().st_size;helper.until(lambda:loud(off)>5000)
         key("s");wait(w,"Stopped; listening position saved");helper.wm_close(w);assert p.wait(timeout=8)==0
         print("Native GUI: cancelled and wrong mappings made no writes; Unicode media path, UTF-16, duplicate #3, safe export/reimport, archive/restore and real audio passed.",flush=True)
+        def tone(name,hz,seconds):
+            with wave.open(str(src/name),"wb") as f:
+                f.setparams((1,2,16000,0,"NONE",""));f.writeframes(b"".join(struct.pack("<h",int(9000*math.sin(i*2*math.pi*hz/16000))) for i in range(int(seconds*16000))))
+        def encode(input,output,codec):
+            sp.run(["ffmpeg","-v","error","-nostdin","-i",str(src/input),"-c:a",codec,str(src/output)],check=True)
+        tone("short.wav",220,2);tone("flac-source.wav",440,2);tone("vorbis-source.wav",660,6)
+        encode("flac-source.wav","native.flac","flac");encode("vorbis-source.wav","native.ogg","libvorbis")
+        mixed=src/"mixed.m3u";mixed.write_text("short.wav\nnative.flac\nnative.ogg\n")
+        def fresh_list(path):
+            key("F2");time.sleep(.12);key("ctrl+a");typein(path);key("Return");wait(w,"Imported 3 tracks")
+        def freq(offset,hz):
+            b=capture.read_bytes()[offset:];a=array.array("h");a.frombytes(b[:len(b)//2*2])
+            if sys.byteorder!="little":a.byteswap()
+            # Count zero crossings in a sustained, non-silent block captured from the virtual device.
+            for i in range(0,len(a)-4800,2400):
+                block=a[i:i+4800]
+                if max(block)>1800 and abs(sum(1 for x,y in zip(block,block[1:]) if x<=0<y)*10-hz)<=20:return True
+            return False
+        p,w=start();wait(w,"No account");fresh_list(mixed);off=capture.stat().st_size;key("Return")
+        for n,hz in enumerate([220,440,660],start=1):
+            wait(w,f"Track {n}/3 | Playing");helper.until(lambda:freq(off,hz))
+        key("space");wait(w,"Track 3/3 | Paused");key("Right");time.sleep(.4);before_seek=int(re.search(r"Paused \| (\d+) ms",title(w)).group(1))
+        helper.wm_close(w);assert p.wait(timeout=8)==0;p,w=start();wait(w,"No account");key("r");state=wait(w,"Track 3/3 | Paused")
+        assert abs(before_seek-int(re.search(r"Paused \| (\d+) ms",state).group(1)))<150
+        key("s");wait(w,"Stopped; listening position saved")
+        # Flip one compressed page byte; middle corruption must never start the following valid 660-Hz occurrence.
+        bad=bytearray((src/"native.ogg").read_bytes());bad[-20]^=1;(src/"broken.ogg").write_bytes(bad)
+        stop=src/"broken.m3u";stop.write_text("short.wav\nbroken.ogg\nnative.ogg\n");fresh_list(stop);off=capture.stat().st_size;key("Return")
+        wait(w,"Track 1/3 | Playing");wait(w,"checksum mismatch");time.sleep(.45);assert not freq(off,660),"silently advanced through corrupt track"
+        # Also reject truncated lossless data and inconsistent RIFF sizes rather than treating short decodes as ordinary EOF.
+        for name,raw in [("shortened.flac",(src/"native.flac").read_bytes()[:-200]),("shortened.wav",(src/"short.wav").read_bytes()[:-500])]:
+            (src/name).write_bytes(raw);stop.write_text(f"{name}\nnative.ogg\nshort.wav\n");fresh_list(stop);off=capture.stat().st_size;key("Return")
+            wait(w,"Cannot decode local audio");time.sleep(.2);assert not freq(off,660),name
+        helper.wm_close(w);assert p.wait(timeout=8)==0
+        print(f"Independent device capture recognized 220/440/660 Hz in WAV→FLAC→Vorbis order; Vorbis restored paused at {before_seek} ms; corrupt middle track stopped before next valid tone.",flush=True)
     finally:
         if p.poll() is None:p.terminate();p.wait(timeout=5)
 if __name__=="__main__":main(str(Path(sys.argv[1]).resolve()),Path(sys.argv[2]).resolve())

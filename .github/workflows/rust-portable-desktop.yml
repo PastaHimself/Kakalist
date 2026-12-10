@@ -6,15 +6,16 @@ on:
       - '.github/workflows/rust-portable-desktop.yml'
 permissions:
   contents: read
-concurrency:
-  group: rust-portable-packages-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
 jobs:
   native:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-15]
+    # A scarce Apple host must not prevent a newer Windows or Linux runtime from being checked.
+    concurrency:
+      group: rust-portable-packages-${{ github.event.pull_request.number }}-${{ matrix.os }}
+      cancel-in-progress: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:

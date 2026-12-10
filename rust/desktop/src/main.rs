@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod audio;
+mod decode;
 mod mapper;
 use audio::Player;
 use eframe::egui;
@@ -203,7 +204,7 @@ impl App {
         self.message = if restore {
             "Restored paused. Press Space to resume."
         } else {
-            "Playing local WAV."
+            "Playing local audio."
         }
         .into();
         Ok(())
@@ -220,7 +221,7 @@ impl App {
 impl App {
     fn library_panel(&mut self, ctx: &egui::Context, u: &mut egui::Ui) {
         u.heading("Kakalist Offline");
-        u.label("Local playlists • native WAV playback • no sign-in");
+        u.label("Local playlists • native WAV / FLAC / Vorbis • no sign-in");
         u.horizontal(|u| {
             u.label("Playlist path");
             let edit = u.text_edit_singleline(&mut self.path);

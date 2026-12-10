@@ -9,6 +9,7 @@ license = "GPL-3.0-only"
 [dependencies]
 kakalist-player = { path = "../player" }
 rodio = { version = "=0.21.1", default-features = false, features = ["playback","wav"] }
+symphonia = { version = "=0.5.5", default-features = false, features = ["flac","ogg","vorbis"] }
 
 [target.'cfg(not(windows))'.dependencies]
 eframe = { version = "=0.32.3", default-features = false, features = ["glow","default_fonts","x11","accesskit"] }
