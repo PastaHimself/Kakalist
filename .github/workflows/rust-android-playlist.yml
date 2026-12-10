@@ -102,6 +102,7 @@ jobs:
     env:
       TARGET_API: ${{ matrix.api }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PROBE_PHONE_RADIO: ${{ matrix.api == 35 && github.event.before == '64a9d1aa148e83a82ed8934539a02ef7053a0306' }}
       CAPTURE_HOME_TRACE: ${{ matrix.api == 35 && github.event.before == 'f6e0c13a07a8b454ee3765c05d63289cbd77c8e7' }}
     needs: android-apks
     runs-on: ubuntu-24.04
@@ -219,6 +220,15 @@ jobs:
           # Sampling is informational and only after the strictly checked functional suite.
           # The installed APK/test pair hashes and actual checkout tie the sample to an artifact.
           if (( TARGET_API == 35 )); then
+            # No APK rebuild for the optional phone probe unless the existing disposable
+            # reference emulator first proves the radio gate. Never waive mandatory runtime.
+            if [[ "${PROBE_PHONE_RADIO:-}" == true ]]; then
+              if timeout 55 python3 scripts/phone_perf/offline.py; then
+                printf '%s\n' "$PR_HEAD_SHA" > "$RUNNER_TEMP/radio-probe-ok.sha"
+              else
+                echo "::warning::Reference emulator could not prove isolation; phone APK job must stop before build."
+              fi
+            fi
             apk_hash=$(sha256sum "${app_apks[0]}" | cut -d' ' -f1)
             test_hash=$(sha256sum "${test_apks[0]}" | cut -d' ' -f1)
             build_label="pr-head=$PR_HEAD_SHA;checkout=$(git rev-parse HEAD);app-sha256=$apk_hash;test-sha256=$test_hash;variant=debug;renderer=swiftshader_indirect"
@@ -273,6 +283,14 @@ jobs:
           else
             bash "$RUNNER_TEMP/kakalist-installed-app.sh"
           fi
+      - name: Preserve exact-head disposable reference radio proof only if available
+        if: matrix.api == 35 && env.PROBE_PHONE_RADIO == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-reference-radio-proof
+          path: ${{ runner.temp }}/radio-probe-ok.sha
+          retention-days: 1
+          if-no-files-found: warn
       - name: Preserve diagnostic from disposable synthetic API35 only
         if: matrix.api == 35 && env.CAPTURE_HOME_TRACE == 'true'
         continue-on-error: true
@@ -291,13 +309,22 @@ jobs:
 
   isolated-home-apk:
     name: Verify isolated release-like Home on synthetic API35
-    if: github.event.before == 'ca7b4256dab0669aa1e0589d6d8c952a2994ea34'
+    if: github.event.before == '64a9d1aa148e83a82ed8934539a02ef7053a0306'
     needs: android-emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     env:
       TARGET_API: '35'
     steps:
+      - name: Require this run's reference emulator to have proved settled isolation before rebuilding
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: isolated-reference-radio-proof
+          path: ${{ runner.temp }}/reference-radio-proof
+      - name: Reject stale diagnostics before any benchmark build
+        env:
+          HEAD_TO_VERIFY: ${{ github.event.pull_request.head.sha }}
+        run: test "$(cat "$RUNNER_TEMP/reference-radio-proof/radio-probe-ok.sha")" = "$HEAD_TO_VERIFY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
