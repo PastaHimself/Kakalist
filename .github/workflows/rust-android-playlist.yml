@@ -327,18 +327,38 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
+          stage=generate-ephemeral-qa-key
+          trap 'echo "::error::isolated APK validation failed at stage=$stage line=$LINENO"' ERR
+          qa=$(mktemp -d "$RUNNER_TEMP/qa-signing.XXXXXXXX")
+          trap 'rm -f -- "$qa/bench.p12"; rmdir -- "$qa" || true' EXIT
+          keytool -genkeypair -noprompt -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 2 \
+            -dname 'CN=Kakalist Temporary QA' -alias androiddebugkey -keystore "$qa/bench.p12" -storepass android -keypass android
+          stage=derive-public-cert-before-build
+          keytool -exportcert -alias androiddebugkey -keystore "$qa/bench.p12" -storepass android > "$RUNNER_TEMP/runner-debug-cert.der"
+          keytool -printcert -file "$RUNNER_TEMP/runner-debug-cert.der" >/dev/null
+          echo "QA certificate prepared before Gradle"
+          stage=assemble-benchmark-only
           ./gradlew --no-scan --max-workers=2 -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" :androidApp:assembleBenchmark \
+            "-Pandroid.injected.signing.store.file=$qa/bench.p12" -Pandroid.injected.signing.store.type=PKCS12 \
+            -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android \
             -PkakalistRustPlaylistJni=true -PkakalistRustQueueJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          stage=select-benchmark-apk
           mapfile -t apks < <(find androidApp/build/outputs/apk/benchmark -name '*.apk')
           test "${#apks[@]}" = 1
           cp "${apks[0]}" "$RUNNER_TEMP/isolated-home.apk"
           p="$RUNNER_TEMP/isolated-home.apk"
+          stage=final-merged-manifest
           python3 scripts/phone_perf/verify.py "$p" --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          stage=verify-apk-signature
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          test -x "$signer"
           "$signer" verify --print-certs "$p" | tee "$RUNNER_TEMP/signers"
-          keytool -exportcert -alias androiddebugkey -keystore "$HOME/.android/debug.keystore" -storepass android > "$RUNNER_TEMP/runner-debug-cert.der"
+          stage=signer-format-regression
           python3 -m unittest discover -s scripts/phone_perf
+          stage=attest-exact-ephemeral-certificate
           python3 scripts/phone_perf/signer.py "$RUNNER_TEMP/signers" "$RUNNER_TEMP/runner-debug-cert.der"
+          stage=verify-r8-mapping
           test -s androidApp/build/outputs/mapping/benchmark/mapping.txt
           sha256sum "$p"
       - name: Verify isolated no-replacement install and real Home traversal (no timing)
