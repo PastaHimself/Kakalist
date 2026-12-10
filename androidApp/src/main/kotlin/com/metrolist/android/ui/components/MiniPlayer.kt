@@ -7,6 +7,7 @@
 
 package com.metrolist.android.ui.components
 
+import android.app.ActivityManager
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -159,6 +160,7 @@ import com.metrolist.shared.ui.components.sliders.progressAtPixel
 import com.metrolist.shared.ui.components.sliders.progressStepDelayMs
 import com.metrolist.shared.ui.design.expressive.components.ExpressiveMiniPlayer
 import com.metrolist.shared.ui.design.expressive.components.ExpressiveMiniPlayerHeight
+import com.metrolist.shared.ui.design.expressive.components.MiniPlayerFinish
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.MetrolistHaptics
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
@@ -391,7 +393,13 @@ fun MiniPlayer(
             val subscribedMessage = stringResource(Res.string.subscribed_to_artist, artist?.displayName.orEmpty())
             val subscriptionError = stringResource(Res.string.error_occurred)
             val addToPlaylist = LocalPlaylistAdder.current
+            val finish = remember(context) {
+                if (context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != false) {
+                    MiniPlayerFinish.SOLID_GLASS
+                } else MiniPlayerFinish.GLASS
+            }
             ExpressiveMiniPlayer(
+                finish = finish,
                 song = song,
                 isPlaying = isPlaying,
                 isLoading = isPlaybackLoading && miniPlayerActive,
