@@ -512,6 +512,18 @@ impl eframe::App for App {
 }
 fn main() -> eframe::Result {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if matches!(args.as_slice(), [f] if f == "--build-info") {
+        let kind = if cfg!(feature = "fixture-search") {
+            "fixture"
+        } else {
+            "normal"
+        };
+        println!(
+            "KAKALIST_DESKTOP_BUILD 1 {} {kind}",
+            env!("CARGO_PKG_VERSION")
+        );
+        return Ok(());
+    }
     #[cfg(feature = "fixture-search")]
     let fixture = matches!(args.as_slice(),[f] if f=="--fixture-search");
     #[cfg(not(feature = "fixture-search"))]

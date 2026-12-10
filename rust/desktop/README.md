@@ -16,3 +16,14 @@ The initial real Windows worker built successfully but rejected the window becau
 **Optional public discovery (first-page Songs metadata only).** F8 opens a separate screen; opening it or typing is offline. Enable anonymous search for the current visit (F9), then explicitly submit the query (Ctrl+Enter). Only the query, fixed public client version/language and protocol fields are sent to YouTube Music via the existing credential-free adapter. It does not use cookies, personal accounts or private library metadata; no artwork, streaming links, purchase URLs, watch requests, durable query/results history or automatic retry are fetched. The remote service can see your IP address and search. Returning to the local Library discards the query/results and opt-in. One in-flight request may finish within its original 12-second timeout; its stale response is discarded. A 429 blocks immediate retries. Results are text only; unavailable layout, explicit refusal or unavailable network are reported and never converted to a fake empty success or local-playable track. The native view does not promise all categories, pagination or live playback.
 
 Fixture QA is compiled only with the nondefault `fixture-search` feature *and* explicitly launched with `--fixture-search`; there is no endpoint override. It exercises synthetic supported, duplicate, policy-restricted, unavailable and rate-limited results, including the normal sanitizer. The Linux real-window gate runs with **no network route**. It verifies the UI decisions, not that the live provider accepted a request on this commit.
+
+### Unsigned native desktop QA bundle (not a release)
+
+From this directory use Python 3.11+, the pinned Rust toolchain and a fresh output directory:
+
+```sh
+cargo +1.89.0 build --locked
+RUSTUP_TOOLCHAIN=1.89.0 python3 scripts/package_gui.py target/debug/kakalist-desktop /tmp/kakalist-gui-bundle "$(git rev-parse HEAD)" "$(rustc +1.89.0 -vV | sed -n 's/^host: //p')"
+```
+
+On Windows pass the .exe. macOS produces an unsigned .app layout. The tool checks each extracted file, checks the binary build identity and rebuilds the archive to verify identical bytes for identical inputs. This is not a reproducible compiler build, notarized installer or public release. QA bundles contain target dependency provenance, licenses/notices and lockfile. Runners launch the extracted executable. Linux also runs the original M33 binary, the unpacked candidate, then M33 again on one private disposable profile, with independent audio capture and exact paused positions. This verifies the common v1 WAV profile only; it is not a general downgrade guarantee. No profiles are migrated automatically or outside the selected private data store.
