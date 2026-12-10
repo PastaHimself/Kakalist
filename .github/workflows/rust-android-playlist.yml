@@ -102,7 +102,7 @@ jobs:
     env:
       TARGET_API: ${{ matrix.api }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      PROBE_PHONE_RADIO: ${{ matrix.api == 35 && github.event.before == '64a9d1aa148e83a82ed8934539a02ef7053a0306' }}
+      PROBE_PHONE_RADIO: ${{ matrix.api == 35 && github.event.before == 'f64b1b3bcb7ae73838adf3fdebf712f6aca72aa0' }}
       CAPTURE_HOME_TRACE: ${{ matrix.api == 35 && github.event.before == 'f6e0c13a07a8b454ee3765c05d63289cbd77c8e7' }}
     needs: android-apks
     runs-on: ubuntu-24.04
@@ -309,7 +309,7 @@ jobs:
 
   isolated-home-apk:
     name: Verify isolated release-like Home on synthetic API35
-    if: github.event.before == '64a9d1aa148e83a82ed8934539a02ef7053a0306'
+    if: github.event.before == 'f64b1b3bcb7ae73838adf3fdebf712f6aca72aa0'
     needs: android-emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -377,6 +377,10 @@ jobs:
           p="$RUNNER_TEMP/isolated-home.apk"
           stage=final-merged-manifest
           python3 scripts/phone_perf/verify.py "$p" --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          stage=verify-compiled-fixture-entrypoint
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex code --class com.metrolist.android.perf.HomeFixtureActivity "$p" > "$RUNNER_TEMP/fixture.dex.txt"
+          grep -q 'onCreate(' "$RUNNER_TEMP/fixture.dex.txt"
+          echo "FIXTURE_ENTRY final DEX contains benchmark Activity onCreate"
           stage=verify-apk-signature
           signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           test -x "$signer"

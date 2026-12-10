@@ -6,14 +6,14 @@ from editorial_view import frame
 from profile_android_interaction import adb
 from verify import PKG
 from offline import wait_offline
+from entrypoint import entry
 def smoke():
     assert os.environ.get("GITHUB_ACTIONS")=="true"
     s=lambda *a: adb("emulator-5554",*a)
     assert s("getprop","ro.boot.qemu").strip()=="1" or s("getprop","ro.kernel.qemu").strip()=="1"
     assert s("getprop","ro.build.version.sdk").strip()=="35"
     wait_offline(s)
-    s("am","start","-W","-n",PKG+"/com.metrolist.android.perf.HomeFixtureActivity")
-    tap(s,PKG,"Prepare 96 synthetic Home tracks in the isolated benchmark app")
+    entry(s)
     wait_for(s,PKG,lambda ns: next((True for n in ns if n.get("text","").startswith("Ready.")),None))
     s("am","force-stop",PKG)
     s("am","start","-W","-n",PKG+"/com.metrolist.android.MainActivity","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER")
