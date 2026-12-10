@@ -81,6 +81,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: rust/player/scripts
+      - name: Verify instrumentation transcript grading before boot
+        run: python3 rust/player/scripts/test_grade_android_instrumentation.py
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: rust-playlist-debug-apks
@@ -163,17 +169,13 @@ jobs:
             test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
           fi
           adb shell am instrument -w -r -e syntheticPlayback 1 -e class com.metrolist.android.playlistimport.RustPlaylistAndroidTest,com.metrolist.android.playback.RustExoQueueAndroidTest,com.metrolist.android.playback.RustLocalMediaSessionAndroidTest "$component" | tee "$RUNNER_TEMP/test-result.txt"
-          grep -q 'OK (3 tests)' "$RUNNER_TEMP/test-result.txt"
-          grep -q 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/test-result.txt"
-          ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -(2|3|4)' "$RUNNER_TEMP/test-result.txt"
+          python3 rust/player/scripts/grade_android_instrumentation.py "$RUNNER_TEMP/test-result.txt" 3
 
           # Separate instrumentations AND an explicit process stop. Do not clear the app's private profile.
           for pass in save restore browse; do
             adb shell am force-stop com.metrolist.music.debug
             adb shell am instrument -w -r -e syntheticPlayback 1 -e sessionPass "$pass" -e class com.metrolist.android.playback.RustLocalMediaSessionAndroidTest "$component" | tee "$RUNNER_TEMP/session-$pass.txt"
-            grep -q 'OK (1 test)' "$RUNNER_TEMP/session-$pass.txt"
-            grep -q 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/session-$pass.txt"
-            ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -(2|3|4)' "$RUNNER_TEMP/session-$pass.txt"
+            python3 rust/player/scripts/grade_android_instrumentation.py "$RUNNER_TEMP/session-$pass.txt" 1
             grep -q "RUST_OFFLINE_MEDIA3_${pass^^}_OK" "$RUNNER_TEMP/session-$pass.txt" || {
               # Android instrumentation streams stdout via logcat on some API levels; JUnit pass and process exit above remain mandatory.
               adb logcat -d -s System.out:I | grep -F "RUST_OFFLINE_MEDIA3_${pass^^}_OK"
