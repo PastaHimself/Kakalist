@@ -62,6 +62,36 @@ internal class UserPlaylistSourceCache {
         localPlaylists to remotePlaylists.takeIf { remoteAccount == account }.orEmpty()
 }
 
+/** Visit-local picker metadata only. Never persist identities or import unscoped Room catalogue rows. */
+internal class ProfilePlaylistCache(private val guard:(Int,Int,Int,Int)->Boolean){
+    data class Ticket(val profile:Int,val generation:Int)
+    private val ids=LinkedHashMap<String,Int>()
+    private val snapshots=mutableMapOf<Int,List<PlaylistItem>>()
+    private var serial=0
+    private var generation=0
+    private var active=0
+    @Synchronized fun begin(account:String?):Ticket{
+        generation=Math.incrementExact(generation)
+        if(account==null){active=0;return Ticket(0,generation)}
+        active=ids[account]?:run{
+            if(ids.size>=8){val id=ids.remove(ids.keys.first());snapshots.remove(id)}
+            val id=Math.incrementExact(serial);serial=id;ids[account]=id;id
+        }
+        return Ticket(active,generation)
+    }
+    @Synchronized fun purge(){ids.clear();snapshots.clear();active=0}
+    @Synchronized fun store(t:Ticket,rows:List<PlaylistItem>):Boolean{
+        if(t.profile!=active||t.generation!=generation||active==0||rows.size>512||!guard(t.profile,t.generation,active,generation))return false
+        val clean=ArrayList<PlaylistItem>(rows.size)
+        for(r in rows){
+            if(r.id.isBlank()||r.id.length>256||r.title.length>512||r.author.orEmpty().length>256)return false
+            clean.add(PlaylistItem(r.id,r.title,null,author=r.author))
+        }
+        snapshots[active]=clean.toList();return true
+    }
+    @Synchronized fun view(account:String?):List<PlaylistItem> =
+        if(account!=null&&active!=0&&ids[account]==active)snapshots[active].orEmpty() else emptyList()
+}
 object LibraryContentState {
     private val database: MusicDatabase by lazy { GlobalContext.get().get() }
     private val libraryViewModel =
@@ -88,6 +118,27 @@ object LibraryContentState {
         private set
     private var unfilteredLibraryItems: List<YTItem> = emptyList()
     private var unfilteredLibraryAlbums: List<AlbumItem> = emptyList()
+    private val scopedPath=System.getenv("KAKALIST_RUST_PROFILE_PLAYLIST_JNI")?.takeIf{it.isNotBlank()}
+    private val nativeGuard=com.metrolist.shared.playlist.RustAccountPlaylistNative.refreshGuard(scopedPath)
+    // Explicit isolation must never fall back to the unscoped legacy picker on native failure.
+    private val scoped=scopedPath?.let{ProfilePlaylistCache(nativeGuard?:{_,_,_,_->false})}
+    // Only a resolved delegated channel is stable enough for the opt-in picker. Never use email or credentials.
+    private var scopedSignedOut=false
+    private fun scopedAccount():String?{
+        if(scopedSignedOut||nativeGuard==null)return null
+        val session=com.metrolist.shared.state.GlobalYouTube.innerTube.sessionSnapshot()
+        val data=session.dataSyncId?.takeIf{it.isNotBlank() && it==Settings.shared.delegatedSessionDataSyncId}?:return null
+        val channel=session.delegatedSessionId?.takeIf{it.isNotBlank()}?:return null
+        val slot=session.authUser.orEmpty()
+        if(data.length>512||channel.length>512||slot.length>32)return null
+        return "${data.length}:${data}${channel.length}:${channel}${slot.length}:$slot"
+    }
+    fun profileBoundary(signOut:Boolean){
+        val cache=scoped?:return
+        scopedSignedOut=signOut
+        ++playlistRefreshGeneration;playlistRefreshJob?.cancel()
+        if(signOut){cache.purge();userPlaylists=emptyList()} else {cache.begin(scopedAccount());publishUserPlaylists()}
+    }
     private val playlistSources = UserPlaylistSourceCache()
     private val playlistRenameRequests = PlaylistRenameRequests()
     private var playlistObservationJob: Job? = null
@@ -222,13 +273,18 @@ object LibraryContentState {
     private fun refreshUserPlaylists() {
         val generation = ++playlistRefreshGeneration
         val accountKey = currentPlaylistAccountKey()
+        val scopedKey=scoped?.let{scopedAccount()}
+        val ticket=scoped?.begin(scopedKey)
+        if(scoped!=null)publishUserPlaylists()
         playlistRefreshJob?.cancel()
+        fun staleScoped()=scoped!=null && (generation!=playlistRefreshGeneration || scopedKey!=scopedAccount())
         playlistRefreshJob =
             AppState.scope.launch {
                 val remotePlaylists =
                     try {
-                        if (GlobalYouTubeRepository.instance.canManagePlaylists()) {
+                        if ((scoped==null||scopedKey!=null) && GlobalYouTubeRepository.instance.canManagePlaylists()) {
                             val result = GlobalYouTubeRepository.instance.getUserPlaylistsResult()
+                            if(staleScoped())return@launch
                             if (!result.complete) {
                                 YouTubeSyncState.failed("playlists") { fetchLibraryData(force = true) }
                                 return@launch
@@ -243,18 +299,24 @@ object LibraryContentState {
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
+                        if(staleScoped())return@launch
                         YtLogger.e("LibrarySync", "Playlist picker failed type=${error::class.simpleName}")
                         YouTubeSyncState.failed("playlists") { fetchLibraryData(force = true) }
                         return@launch
                     }
                 if (generation != playlistRefreshGeneration || accountKey != currentPlaylistAccountKey()) return@launch
-                playlistSources.updateRemote(remotePlaylists, accountKey)
+                if(scoped!=null){
+                    if(scopedKey!=scopedAccount()||ticket==null||!scoped.store(ticket,remotePlaylists))return@launch
+                }else playlistSources.updateRemote(remotePlaylists, accountKey)
                 publishUserPlaylists()
             }
     }
 
     private fun publishUserPlaylists() {
-        val (localPlaylists, cachedRemotePlaylists) = playlistSources.snapshot(currentPlaylistAccountKey())
+        val (allLocal, legacyRemote) = playlistSources.snapshot(currentPlaylistAccountKey())
+        // No historical Room row proves account ownership; the opt-in remote picker excludes ALL such rows.
+        val localPlaylists=if(scoped==null)allLocal else emptyList()
+        val cachedRemotePlaylists=scoped?.view(scopedAccount())?:legacyRemote
         val remotePlaylists =
             cachedRemotePlaylists.filterNot { LibraryDeletionTracker.isDeleted("playlist:${it.id.removePrefix("VL")}") }
         val playlists = mutableListOf<UserPlaylist>()

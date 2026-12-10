@@ -105,6 +105,9 @@ pub extern "system" fn Java_com_metrolist_shared_playlist_RustAccountPlaylistNat
             2 if n == 0 && a.len() == 2 => {
                 vec![kakalist_player::playlist_edit::acknowledged(a[0], a[1]) as i32]
             }
+            3 if n == 0 && a.len() == 4 => {
+                vec![kakalist_player::playlist_edit::current_refresh(&a) as i32]
+            }
             _ => return None,
         };
         let ret = env.new_int_array(out.len() as i32).ok()?;

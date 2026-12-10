@@ -39,6 +39,10 @@ pub fn plan(order: &[i32], moving: &[i32]) -> Option<Vec<i32>> {
 pub fn acknowledged(http: i32, tag: i32) -> bool {
     (200..300).contains(&http) && tag == 1
 }
+/// Both identifiers are process-local positive ordinals supplied by the Kotlin session owner.
+pub fn current_refresh(args: &[i32]) -> bool {
+    matches!(args,[started_profile,started_gen,active_profile,active_gen] if *started_profile>0 && *started_gen>0 && started_profile==active_profile && started_gen==active_gen)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

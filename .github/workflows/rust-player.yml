@@ -285,7 +285,7 @@ jobs:
           from xml.etree.ElementTree import parse
           p,=Path("desktopApp/build/test-results/jvmTest").glob("TEST-*RustAccountPlaylistTest.xml")
           s=parse(p).getroot()
-          assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["2","0","0","0"],s.attrib
+          assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["4","0","0","0"],s.attrib
           PYACCOUNT
       - name: Differential actual queue test with the built JNI library
         run: |

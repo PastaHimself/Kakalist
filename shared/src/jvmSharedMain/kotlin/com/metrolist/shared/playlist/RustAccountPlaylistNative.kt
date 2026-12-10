@@ -4,6 +4,14 @@ import com.metrolist.shared.playlistimport.RustPlaylistNative
 
 object RustAccountPlaylistNative {
     @JvmStatic private external fun evaluateV1(op:Int,n:Int,args:IntArray):IntArray?
+    // Pure refresh ownership, no Kotlin identity, cookies, result or playlist metadata enters native memory.
+    fun refreshGuard(path:String?):((Int,Int,Int,Int)->Boolean)? {
+        if(path.isNullOrBlank()||!RustPlaylistNative.loadForQueue(path))return null
+        fun allow(a:Int,g:Int,b:Int,h:Int):Boolean = try{evaluateV1(3,0,intArrayOf(a,g,b,h))?.singleOrNull()==1}
+            catch(_:LinkageError){false}
+        if(!allow(1,1,1,1)||allow(1,1,2,1))return null
+        return ::allow
+    }
     fun configured(path:String?):AccountPlaylistPolicy? {
         if(path.isNullOrBlank() || !RustPlaylistNative.loadForQueue(path))return null
         return object:AccountPlaylistPolicy {

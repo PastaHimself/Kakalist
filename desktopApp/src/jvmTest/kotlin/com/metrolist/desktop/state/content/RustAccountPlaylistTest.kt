@@ -46,6 +46,37 @@ class RustAccountPlaylistTest {
         assertEquals(648,cases);assertEquals(cases,nativeResults)
     }
 
+    @Test fun twoSyntheticProfilesKeepOnlyScopedPickerMetadataAndRejectLateCallbacks() {
+        val path=System.getenv("KAKALIST_TEST_PLAYLIST_JNI");assumeTrue(path!=null)
+        val native=requireNotNull(RustAccountPlaylistNative.refreshGuard(path))
+        val cache=ProfilePlaylistCache(native)
+        fun rows(name:String)=listOf(PlaylistItem("same-id",name,"https://invalid.example/private",author="creator",playEndpointParams="not-stored"))
+        val a=cache.begin("fixture-a");assertTrue(cache.store(a,rows("A list")))
+        val old=cache.begin("fixture-a");val b=cache.begin("fixture-b")
+        assertTrue(cache.view("fixture-a").isEmpty());assertTrue(cache.view("fixture-b").isEmpty())
+        assertFalse(cache.store(old,rows("A late")));assertTrue(cache.store(b,rows("B list")))
+        val a2=cache.begin("fixture-a");assertFalse(cache.store(old,rows("A stale after A-B-A")))
+        val item=cache.view("fixture-a").single();assertEquals("A list",item.title);assertNull(item.thumbnail);assertNull(item.playEndpointParams)
+        assertTrue(cache.store(a2,rows("A updated")));cache.begin("fixture-b");assertEquals("B list",cache.view("fixture-b").single().title)
+        cache.purge();assertTrue(cache.view("fixture-b").isEmpty());assertFalse(cache.store(b,rows("after signout")))
+        cache.begin("fixture-a");assertTrue(cache.view("fixture-a").isEmpty())
+        assertFalse(native(7,1,8,1));assertFalse(native(7,1,7,2));assertTrue(native(7,1,7,1))
+    }
+    @Test fun delayedSyntheticRefreshCannotRepopulateAProfileAfterSwitchOrEviction() {
+        val path=System.getenv("KAKALIST_TEST_PLAYLIST_JNI");assumeTrue(path!=null)
+        val cache=ProfilePlaylistCache(requireNotNull(RustAccountPlaylistNative.refreshGuard(path)))
+        val a=cache.begin("a");val started=java.util.concurrent.CountDownLatch(1)
+        val release=java.util.concurrent.CountDownLatch(1);val pool=java.util.concurrent.Executors.newSingleThreadExecutor()
+        try{
+            val rows=listOf(PlaylistItem("id","Original",null))
+            assertTrue(cache.store(a,rows))
+            val late=pool.submit<Boolean>{started.countDown();check(release.await(5,java.util.concurrent.TimeUnit.SECONDS));cache.store(a,rows)}
+            assertTrue(started.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            repeat(8){i->val t=cache.begin("other-$i");assertTrue(cache.store(t,listOf(PlaylistItem("id","Other $i",null))))}
+            cache.begin("a");assertTrue(cache.view("a").isEmpty())
+            release.countDown();assertFalse(late.get(5,java.util.concurrent.TimeUnit.SECONDS));assertTrue(cache.view("a").isEmpty())
+        }finally{release.countDown();pool.shutdownNow()}
+    }
     @Test fun onlySyntheticAuthenticatedWritesAndNoRetryAfterAmbiguousAck()=runBlocking {
         val native=real()
         var sent=0;var checks=0
