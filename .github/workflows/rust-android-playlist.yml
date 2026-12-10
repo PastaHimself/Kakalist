@@ -70,6 +70,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   android-emulator:
+    name: Android API ${{ matrix.api }} installed-app runtime
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [24, 35]
+    env:
+      TARGET_API: ${{ matrix.api }}
     needs: android-apks
     runs-on: ubuntu-24.04
     timeout-minutes: 23
@@ -83,7 +90,8 @@ jobs:
           set -euo pipefail
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           test -s "$ANDROID_HOME/licenses/android-sdk-license"
-          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
+          image="system-images;android-${TARGET_API};google_apis;x86_64"
+          sdkmanager 'platform-tools' 'emulator' "$image" </dev/null
           test -e /dev/kvm
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           emulator -accel-check
@@ -94,10 +102,10 @@ jobs:
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           avd="$ANDROID_AVD_HOME/kakalist-jni-test.avd"
-          avdmanager create avd --name kakalist-jni-test --package 'system-images;android-35;google_apis;x86_64' --path "$avd" --device pixel_2 </dev/null
+          avdmanager create avd --name kakalist-jni-test --package "$image" --path "$avd" --device pixel_2 </dev/null
           test -s "$avd/config.ini"
           # Explicit discovery pointer to the real SDK-generated configuration in this disposable job.
-          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" >"$ANDROID_AVD_HOME/kakalist-jni-test.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$TARGET_API" >"$ANDROID_AVD_HOME/kakalist-jni-test.ini"
           emulator -list-avds | grep -Fx kakalist-jni-test
           adb start-server
           export ANDROID_SERIAL=emulator-5554
@@ -116,6 +124,9 @@ jobs:
             sleep 3
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$TARGET_API"
+          test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = x86_64
+          echo "Runtime verified: API $TARGET_API, x86_64; same APK pair for both jobs."
           mapfile -t test_apks < <(find apks -iname '*androidtest*.apk')
           mapfile -t app_apks < <(find apks -iname '*.apk' ! -iname '*androidtest*.apk')
           test "${#test_apks[@]}" = 1; test "${#app_apks[@]}" = 1
@@ -127,8 +138,20 @@ jobs:
           adb shell svc wifi disable
           adb shell svc data disable
           # Use the emulator connectivity service: Android prohibits direct AIRPLANE_MODE broadcasts.
-          adb shell cmd connectivity airplane-mode enable
-          test "$(adb shell cmd connectivity airplane-mode | tr -d '\r')" = enabled
+          if (( TARGET_API >= 30 )); then
+            adb shell cmd connectivity airplane-mode enable
+            test "$(adb shell cmd connectivity airplane-mode | tr -d '\r')" = enabled
+          else
+            # Old ConnectivityService has no airplane-mode command. Both radios were
+            # explicitly disabled above; also require no usable default interface route.
+            adb shell settings put global airplane_mode_on 1
+            for i in {1..15}; do
+              routes=$(adb shell "ip -4 route show table all; ip -6 route show table all" | tr -d '\r')
+              if ! grep -Eq '^default .*dev ' <<<"$routes"; then break; fi
+              sleep 1
+            done
+            ! grep -Eq '^default .*dev ' <<<"$routes" || { echo "Old Android still has an external route"; exit 1; }
+          fi
           test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
           adb shell am instrument -w -r -e syntheticPlayback 1 -e class com.metrolist.android.playlistimport.RustPlaylistAndroidTest,com.metrolist.android.playback.RustExoQueueAndroidTest,com.metrolist.android.playback.RustLocalMediaSessionAndroidTest "$component" | tee "$RUNNER_TEMP/test-result.txt"
           grep -q 'OK (3 tests)' "$RUNNER_TEMP/test-result.txt"
