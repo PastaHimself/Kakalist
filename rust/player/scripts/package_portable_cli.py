@@ -1,4 +1,5 @@
 """Create an unsigned development CLI archive for *this* OS, then test its extracted executable."""
+import csv
 import argparse
 import concurrent.futures
 import hashlib
@@ -18,6 +19,11 @@ import zipfile
 
 def sha(data): return hashlib.sha256(data).hexdigest()
 
+def launcher():
+    if os.name=="nt":return "Open Kakalist.cmd", b'@echo off\r\n"%~dp0kakalist.exe" start\r\n'
+    name="Open Kakalist.command" if platform.system()=="Darwin" else "open-kakalist.sh"
+    return name,b'#!/bin/sh\nbase=$(dirname "$0") || exit 1\nexec "$base/kakalist" start\n'
+
 def package(src, out, revision):
     assert re.fullmatch('[0-9a-f]{40}',revision)
     repo=Path(__file__).resolve().parents[3]
@@ -25,8 +31,12 @@ def package(src, out, revision):
     system=platform.system().lower()
     assert system in ('windows','darwin','linux')
     arch=platform.machine().lower(); assert re.fullmatch('[a-z0-9_]+',arch)
-    data={exe:src.read_bytes(),'LICENSE':(repo/'LICENSE').read_bytes(),'README.txt':(
+    launch,script=launcher()
+    data={launch:script,exe:src.read_bytes(),'LICENSE':(repo/'LICENSE').read_bytes(),'README.txt':(
         'Kakalist unsigned development CLI, not the original graphical app.\n'
+        f'Open {launch} in your terminal for the keyboard-driven Library. This is not a graphical installer.\n'
+        'I import, B browse, P play, E export CSV, Q quit. No developer environment variables needed.\n'
+        'Spreadsheet-safe CSV stores four text-prefixed fields: path, title, artist and album. Reimport restores exact text. Duration/comments are not CSV fields.\n'
         'Extract to your own directory. Run kakalist --help (Windows: .\\kakalist.exe --help).\n'
         'Use kakalist library import path/to/mix.m3u, then kakalist library list.\n'
         'Import stores playlist metadata; it does not copy music. Keep audio in the playlist directory.\n'
@@ -42,7 +52,7 @@ def package(src, out, revision):
     with zipfile.ZipFile(path,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for n,b in sorted(data.items()):
             item=zipfile.ZipInfo(n,(1980,1,1,0,0,0));item.create_system=3
-            item.external_attr=(stat.S_IFREG|(0o755 if n==exe else 0o644))<<16
+            item.external_attr=(stat.S_IFREG|(0o755 if n in (exe,launch) else 0o644))<<16
             item.compress_type=zipfile.ZIP_DEFLATED; z.writestr(item,b)
     (out/(path.name+'.sha256')).write_text(sha(path.read_bytes())+'  '+path.name+'\n',encoding='ascii')
     return path,exe
@@ -51,10 +61,11 @@ def smoke(archive,exe,with_audio):
     with tempfile.TemporaryDirectory(prefix='kakalist-package-') as temp:
         root=Path(temp).resolve(); unpack=root/'Extracted app'; unpack.mkdir()
         with zipfile.ZipFile(archive) as z:
-            assert set(z.namelist())=={exe,'README.txt','LICENSE','manifest.json'}
+            assert set(z.namelist())=={exe,launcher()[0],'README.txt','LICENSE','manifest.json'}
             manifest=json.loads(z.read('manifest.json'))
             for name,digest in manifest['sha256'].items(): assert sha(z.read(name))==digest
             z.extractall(unpack)
+            launch=unpack/launcher()[0];launch.chmod(0o755)
             bin=unpack/exe; bin.chmod(z.getinfo(exe).external_attr>>16&0o777)
         env={**os.environ,'KAKALIST_LIBRARY_DIR':str(root/'Private profile'),'SDL_AUDIODRIVER':'dummy','SDL_AUDIO_DRIVER':'dummy'}
         def go(*args,input=None,ok=True):
@@ -66,6 +77,33 @@ def smoke(archive,exe,with_audio):
         with wave.open(str(audio),'wb') as f:
             f.setparams((1,2,16000,0,'NONE','not compressed'))
             f.writeframes(b''.join(struct.pack('<h',int(12000*math.sin(n*0.1))) for n in range(4000)))
+        # Simulate a fresh OS account/profile: standard OS storage locations only (no Kakalist env).
+        fresh={k:v for k,v in os.environ.items() if not k.startswith("KAKALIST_")}
+        home=root/"Fresh account";home.mkdir();fresh.update(HOME=str(home),XDG_DATA_HOME=str(home/"data"),LOCALAPPDATA=str(home/"data"),SDL_AUDIODRIVER="dummy",SDL_AUDIO_DRIVER="dummy")
+        launch_cmd=[str(launch)] if os.name!="nt" else [os.environ["COMSPEC"],"/D","/C",launch.name]
+        def interact(lines,extra=None):
+            proc=subprocess.run(launch_cmd,input=("\n".join(map(str,lines))+"\n").encode(),cwd=unpack,env={**fresh,**(extra or {})},capture_output=True,timeout=40)
+            assert proc.returncode==0,(proc.returncode,proc.stderr)
+            return proc.stdout.decode("utf-8"),proc.stderr.decode("utf-8",errors="replace")
+        source=media/"00 Input.tsv"; export=media/"01 Roundtrip.csv";export2=media/"02 Roundtrip.csv"
+        musicrows=[[audio.name,'=4+2','芸術家','@formula'],[audio.name,'line 1\r\n"quote", line 2',"'artist",'-2'],[audio.name,'text:literal','+comma,','  =1']]
+        with source.open('w',encoding="utf-16",newline="") as f:
+            w=csv.writer(f,delimiter="\t");w.writerow(["path","title","artist","album"]);w.writerows(musicrows)
+        lines=["I",source,"1 2 3 4","Y","Y","B","1","E",export]
+        if with_audio:lines+=["P","3"]
+        text,err=interact(lines+["Q"])
+        assert "Saved 3 tracks" in text and "Saved spreadsheet-safe CSV." in text and "Action failed" not in text,(text,err)
+        if with_audio:assert "Playback finished." in text,(text,err)
+        with export.open(newline='',encoding='utf8') as f:rows=list(csv.reader(f))
+        assert rows[1:]==[["text:"+v for v in r] for r in musicrows],rows
+        # A second OS process reimports the guarded format and reexports; every byte is identical.
+        text,err=interact(["I",export,"Y","E",export2,"E",export2,"Q"]);assert "Saved 3 tracks" in text and "Action failed" in text,(text,err)
+        assert export2.read_bytes()==export.read_bytes()
+        empty=root/"Empty path";empty.mkdir()
+        # The launcher relies on the system dirname on Unix. Test missing decoder via binary directly, not a fabricated decoder.
+        proc=subprocess.run([str(bin),"start"],input=b"B\n1\nP\n3\nQ\n",env={**fresh,"PATH":str(empty)},capture_output=True,timeout=20)
+        assert proc.returncode==0 and b"Action failed" in proc.stdout and b"ffprobe" in proc.stderr,(proc.stdout,proc.stderr)
+        print("Keyboard launcher: fresh default profile, UTF-16 TSV + duplicate, safe CSV export/reimport in new process, dependency failure verified; real audio:",with_audio)
         m=media/'Résumé.m3u8'; original=('#EXTM3U\n'+(audio.name+'\n')*3).encode()
         m.write_bytes(b'\xef\xbb\xbf'+original)
         sid=go('library','import',m).split('\t')[0]; assert re.fullmatch('[0-9a-f]{64}',sid)

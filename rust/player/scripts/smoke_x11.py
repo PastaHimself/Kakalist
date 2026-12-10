@@ -92,6 +92,13 @@ def main(ui):
             wm_close(w);assert p.wait(timeout=5)==0
             source.unlink()
             p,w=launch()
+            dest=t/"roundtrip.csv"
+            call("xdotool","key","e");call("xdotool","type","--clearmodifiers",str(dest));call("xdotool","key","Return")
+            name(w,"Saved safe CSV");assert "text:One" in dest.read_text()
+            call("xdotool","key","i");call("xdotool","type","--clearmodifiers",str(dest));call("xdotool","key","Return")
+            name(w,"Imported roundtrip (2 tracks)");assert len(list((t/"library").glob("*.kkl")))==2
+            wm_close(w);assert p.wait(timeout=5)==0
+            p,w=launch()
             call("xdotool","key","Down","Return")
             name(w,"Playing 2:")
             player=lambda: [c for c in descendants(p.pid) if Path(f"/proc/{c}/comm").read_text().strip()=="ffplay"]

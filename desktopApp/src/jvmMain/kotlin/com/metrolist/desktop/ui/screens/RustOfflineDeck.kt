@@ -79,7 +79,8 @@ private fun mapLocalColumns(owner:Window,preview:JsonObject):CsvColumnMapping? {
     val rows=preview.getValue("rows").jsonArray.map{it.jsonArray.map{cell->cell.jsonPrimitive.content}}
     val count=preview.getValue("columns").jsonPrimitive.int
     if(count !in 1..64 || rows.isEmpty())return null
-    val guess=CsvPlaylist(rows).guessMapping()
+    val safe=rows.first()==listOf("path","title","artist","album").map{"$it [Kakalist text v1]"}
+    val guess=if(safe)CsvColumnMapping(true,1,2,3,0) else CsvPlaylist(rows).guessMapping()
     val labels=arrayOf("Not mapped",*(1..count).map{"Column "+it}.toTypedArray())
     val pane=JPanel().apply{layout=BoxLayout(this,BoxLayout.Y_AXIS)}
     val sample=JTextArea(rows.joinToString("\n"){row->row.joinToString(" | ")} ,5,55).apply{isEditable=false}
@@ -104,7 +105,9 @@ internal class OfflineDeckWindow(
     private val chooseLyrics:(Window)->Path?={w->JFileChooser().run{fileFilter=FileNameExtensionFilter("Timed lyrics","lrc");if(showOpenDialog(w)==JFileChooser.APPROVE_OPTION)selectedFile.toPath() else null}},
     private val chooseTable:(Window)->Path?={w->JFileChooser().run{fileFilter=FileNameExtensionFilter("Local CSV/TSV playlists","csv","tsv");if(showOpenDialog(w)==JFileChooser.APPROVE_OPTION)selectedFile.toPath() else null}},
     private val mapTable:(Window,JsonObject)->CsvColumnMapping?=::mapLocalColumns,
+    private val saveTable:(Window)->Path?={w->JFileChooser().run{dialogTitle="Save new CSV beside original playlist";fileFilter=FileNameExtensionFilter("Spreadsheet-safe CSV","csv");if(showSaveDialog(w)==JFileChooser.APPROVE_OPTION)selectedFile.toPath() else null}},
 ){
+    val exportTable=JButton("Export safe CSV")
     val importTable=JButton("Import CSV/TSV")
     val window=JDialog(owner,"Local playlists")
     val choices=JList<String>();val tracks=JList<String>();val status=JLabel("Opening library…")
@@ -120,13 +123,13 @@ internal class OfflineDeckWindow(
         check(SwingUtilities.isEventDispatchThread());window.defaultCloseOperation=WindowConstants.DISPOSE_ON_CLOSE
         for(l in listOf(choices,tracks)){l.selectionMode=ListSelectionModel.SINGLE_SELECTION;l.cellRenderer=DefaultListCellRenderer().apply{putClientProperty("html.disable",true)}}
         val controls=JPanel();listOf(importButton,open,start,attachLyrics,rememberPlayback,resumeSaved).forEach(controls::add);val heading=JPanel(BorderLayout());heading.add(status,BorderLayout.CENTER)
-        val management=JPanel();management.add(importTable);management.add(showArchived);management.add(moveSnapshot);heading.add(management,BorderLayout.EAST)
+        val management=JPanel();management.add(importTable);management.add(exportTable);management.add(showArchived);management.add(moveSnapshot);heading.add(management,BorderLayout.EAST)
         window.add(heading,BorderLayout.NORTH)
         window.add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT,JScrollPane(choices),JScrollPane(tracks)),BorderLayout.CENTER);window.add(controls,BorderLayout.SOUTH)
         window.setSize(980,360);window.setLocationRelativeTo(owner)
         choices.addListSelectionListener{
             val selected=choices.selectedIndex in ids.indices
-            open.isEnabled=selected&&!showArchived.isSelected;moveSnapshot.isEnabled=selected
+            open.isEnabled=selected&&!showArchived.isSelected;exportTable.isEnabled=open.isEnabled;moveSnapshot.isEnabled=selected
         }
         showArchived.addActionListener{refresh()}
         moveSnapshot.addActionListener{
@@ -136,6 +139,11 @@ internal class OfflineDeckWindow(
         }
         tracks.addListSelectionListener{start.isEnabled=snapshot!=null && tracks.selectedIndex>=0;attachLyrics.isEnabled=start.isEnabled}
         importButton.addActionListener {val path=choose(window)?:return@addActionListener;showArchived.isSelected=false;run({deck.call("import",path.toAbsolutePath().toString());deck.call("list")}){showList(it)}}
+        exportTable.addActionListener{
+            val id=ids.getOrNull(choices.selectedIndex)?:return@addActionListener
+            val dest=saveTable(window)?.toAbsolutePath()?:return@addActionListener
+            run({deck.call("csv-export",buildJsonObject{put("id",id);put("path",dest.toString())}.toString())}){status.text="Saved spreadsheet-safe CSV; original unchanged."}
+        }
         importTable.addActionListener {
             val path=chooseTable(window)?.toAbsolutePath()?:return@addActionListener
             run({deck.call("csv-preview",path.toString())}){preview->
@@ -191,12 +199,12 @@ internal class OfflineDeckWindow(
         snapshot=null;tracks.setListData(emptyArray<String>());moveSnapshot.text=if(showArchived.isSelected)"Restore selected" else "Archive selected";status.text="${ids.size} "+(if(showArchived.isSelected)"archived playlists" else "saved playlists")+if(obj.getValue("warnings").jsonPrimitive.int>0)" (some snapshots unreadable)" else ""
     }
     private fun <T> run(load:()->T,show:(T)->Unit){
-        val token=++generation;task?.cancel(true);status.text="Loading…";start.isEnabled=false;attachLyrics.isEnabled=false;open.isEnabled=false;importButton.isEnabled=false;importTable.isEnabled=false;showArchived.isEnabled=false;moveSnapshot.isEnabled=false
+        val token=++generation;task?.cancel(true);status.text="Loading…";start.isEnabled=false;attachLyrics.isEnabled=false;open.isEnabled=false;importButton.isEnabled=false;importTable.isEnabled=false;exportTable.isEnabled=false;showArchived.isEnabled=false;moveSnapshot.isEnabled=false
         task=work.submit{val result=runCatching(load);SwingUtilities.invokeLater{
             if(token!=generation||!window.isDisplayable)return@invokeLater
             if(result.mapCatching(show).isFailure)status.text="Cannot complete this action. Check local files, conflicting snapshots, or close the saved playback session."
             if(token!=generation)return@invokeLater
-            importButton.isEnabled=true;importTable.isEnabled=true;showArchived.isEnabled=true;moveSnapshot.isEnabled=choices.selectedIndex in ids.indices;open.isEnabled=moveSnapshot.isEnabled&&!showArchived.isSelected;start.isEnabled=snapshot!=null && tracks.selectedIndex>=0;attachLyrics.isEnabled=start.isEnabled
+            importButton.isEnabled=true;importTable.isEnabled=true;showArchived.isEnabled=true;moveSnapshot.isEnabled=choices.selectedIndex in ids.indices;open.isEnabled=moveSnapshot.isEnabled&&!showArchived.isSelected;exportTable.isEnabled=open.isEnabled;start.isEnabled=snapshot!=null && tracks.selectedIndex>=0;attachLyrics.isEnabled=start.isEnabled
         }}
     }
 }

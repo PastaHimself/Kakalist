@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod first_run;
 use kakalist_player::playback::{play_queue, Ffplay, LocalMedia, PathScope, QueueEvent};
 use kakalist_player::playlist::Playlist;
 use std::ffi::OsString;
@@ -8,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const HELP: &str = "Kakalist native offline playlist player
+  kakalist start (keyboard-first local Library)
+  kakalist library export-csv ID NEW_FILE.csv (reversible spreadsheet-safe text)
   kakalist library list | import PLAYLIST | inspect ID | play ID [--start N] | export ID NEW_FILE
   kakalist library archive ID | archived | restore ID
   kakalist library room import NAME EXPORTED_ROOM_DB | list | playlists NAME | tracks NAME PLAYLIST_ID
@@ -46,6 +49,9 @@ fn export(src: &Path, to: &Path, list: &Playlist) -> io::Result<()> {
 }
 fn run(args: Vec<OsString>) -> Result<(), String> {
     let command = args.first().and_then(|x| x.to_str()).unwrap_or("");
+    if command == "start" && args.len() == 1 {
+        return first_run::run().map_err(|e| e.to_string());
+    }
     if args.is_empty() || (args.len() == 1 && matches!(command, "-h" | "--help" | "help")) {
         println!("{HELP}");
         return Ok(());
@@ -164,6 +170,14 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
                     eprintln!("Warning: {w}");
                 }
                 return Ok(());
+            }
+            (Some("export-csv"), 4) => {
+                return kakalist_player::table::export_safe_csv(
+                    &lib,
+                    args[2].to_str().ok_or("invalid ID")?,
+                    Path::new(&args[3]),
+                )
+                .map_err(|e| e.to_string());
             }
             (Some("import"), 3) => {
                 let i = lib.import(Path::new(&args[2])).map_err(|e| e.to_string())?;

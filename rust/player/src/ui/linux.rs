@@ -27,6 +27,7 @@ struct View {
     song: usize,
     list: Option<Playlist>,
     input: Option<String>,
+    exporting: bool,
     status: String,
     session: Session,
     native_mode: bool,
@@ -56,7 +57,25 @@ impl View {
         Ok(())
     }
     fn import(&mut self, p: &str) {
-        match self.lib.import(Path::new(p)) {
+        let path = Path::new(p);
+        let r = if kakalist_player::table::is_table(path) {
+            kakalist_player::table::file(path).and_then(|s| {
+                if !s
+                    .rows
+                    .first()
+                    .is_some_and(|r| kakalist_player::table::is_safe_header(r))
+                {
+                    return Err(std::io::Error::other(
+                        "map third-party CSV columns in kakalist start or the desktop Library",
+                    ));
+                }
+                self.lib
+                    .import_table(path, &s.hash, kakalist_player::table::safe_mapping())
+            })
+        } else {
+            self.lib.import(path)
+        };
+        match r {
             Ok(i) => {
                 self.status = format!(
                     "{} {} ({} tracks)",
@@ -70,6 +89,25 @@ impl View {
             }
             Err(e) => self.status = format!("Import failed: {e}"),
         }
+    }
+    fn capture_path(&mut self, exporting: bool) {
+        self.exporting = exporting;
+        self.input = Some(String::new());
+    }
+    fn accept_path(&mut self, p: &str) {
+        if !self.exporting {
+            self.import(p);
+            return;
+        }
+        let Some(e) = self.entries.get(self.selected) else {
+            self.status = "Select a playlist before exporting.".into();
+            return;
+        };
+        self.status = match kakalist_player::table::export_safe_csv(&self.lib, &e.id, Path::new(p))
+        {
+            Ok(()) => "Saved safe CSV; source unchanged.".into(),
+            Err(e) => format!("Export failed: {e}"),
+        };
     }
     fn play(&mut self) {
         if let Some(e) = self.entries.get(self.selected) {
@@ -144,6 +182,7 @@ impl View {
             (16, "Import [I]"),
             (160, "Play [Enter]"),
             (318, "Stop [Esc]"),
+            (470, "Safe CSV [E]"),
         ] {
             c.rect(x, 49, 134, 30, PANEL);
             c.label(x + 8, 52, x + 130, 16.0, ACCENT, t);
@@ -221,7 +260,11 @@ impl View {
                 w - 24,
                 16.0,
                 ACCENT,
-                "Playlist path   /   Ctrl+V to paste, Enter to import, Esc to cancel",
+                if self.exporting {
+                    "NEW .csv beside source / Enter to export safe text / Esc cancels"
+                } else {
+                    "M3U or Kakalist CSV path / Ctrl+V paste / Enter import / Esc cancels"
+                },
             );
             c.label(24, 119, w - 24, 17.0, TEXT, text);
         }
@@ -334,6 +377,7 @@ pub fn run() -> Result<()> {
         song: 0,
         list: None,
         input: None,
+        exporting: false,
         status: "I: import   ·   ← → playlist   ·   ↑ ↓ track   ·   Enter: play".into(),
         session: Session::new(),
         native_mode: std::env::var("KAKALIST_NATIVE_TRANSPORT").as_deref() != Ok("0"),
@@ -363,7 +407,8 @@ pub fn run() -> Result<()> {
                     if v.input.is_none() {
                         if (49..79).contains(&y) {
                             match x {
-                                16..=150 => v.input = Some(String::new()),
+                                16..=150 => v.capture_path(false),
+                                470..=604 => v.capture_path(true),
                                 160..=294 => v.play(),
                                 318..=452 => v.stop(),
                                 _ => {}
@@ -420,7 +465,7 @@ pub fn run() -> Result<()> {
                             0xff1b => v.input = None,
                             0xff0d => {
                                 let p = v.input.take().unwrap();
-                                v.import(&p)
+                                v.accept_path(&p)
                             }
                             0xff08 => {
                                 v.input.as_mut().unwrap().pop();
@@ -454,7 +499,8 @@ pub fn run() -> Result<()> {
                     } else {
                         match sym {
                             0x72 | 0x52 => v.resume(),
-                            0x69 | 0x49 => v.input = Some(String::new()),
+                            0x69 | 0x49 => v.capture_path(false),
+                            0x65 | 0x45 => v.capture_path(true),
                             0x20 | 0x6a | 0x6c | 0x6e | 0x70 if v.native_mode => {
                                 use native_transport::Input::*;
                                 if let Some(a) = &v.native {

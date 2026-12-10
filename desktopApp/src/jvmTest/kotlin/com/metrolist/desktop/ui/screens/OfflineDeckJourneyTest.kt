@@ -65,7 +65,7 @@ class OfflineDeckJourneyTest {
         val parsed=com.metrolist.shared.playlistimport.CsvPlaylist.parse(text)
         val deck=OfflineDeck(CatalogEngine(bin!!,profile.toString()));val ready=java.util.concurrent.atomic.AtomicBoolean(false)
         val queue=AtomicReference<OfflineDeckQueue>()
-        fun show()=edt{OfflineDeckWindow(null,deck,play={queue.set(it)},chooseTable={source},mapTable={_,_->if(ready.get())m else null}).also{it.show()}}
+        fun show()=edt{OfflineDeckWindow(null,deck,play={queue.set(it)},chooseTable={source},mapTable={_,_->if(ready.get())m else null},saveTable={media.resolve("restored.csv")}).also{it.show()}}
         val original=byteArrayOf(0xff.toByte(),0xfe.toByte())+text.toByteArray(Charsets.UTF_16LE)
         Files.write(source,original);wav(media.resolve("a.wav"),1234);wav(media.resolve("b.wav"),3456);wav(dir.resolve("outside.wav"),100)
         var ui=show();try{
@@ -83,6 +83,8 @@ class OfflineDeckJourneyTest {
             edt{ui.window.dispose()};Files.delete(source);ui=show();waitFor{ui.choices.model.size==1}
             edt{ui.choices.selectedIndex=0;ui.open.doClick()};waitFor{ui.tracks.model.size==3}
             edt{ui.tracks.selectedIndex=2;ui.start.doClick()};waitFor{queue.get()!=null}
+            edt{ui.exportTable.doClick()};waitFor{ui.status.text.startsWith("Saved spreadsheet-safe CSV")};val csv=media.resolve("restored.csv");assertTrue(Files.readString(csv).contains("text:芸術家"));assertFalse(Files.readString(csv).contains("PRIVATE-IGNORED"))
+            edt{ui.exportTable.doClick()};waitFor{ui.status.text.startsWith("Cannot complete")}
             val q=queue.get();assertEquals(2,q.index);assertEquals(parsed.rows.drop(1).map{it[1]},q.songs.map{it.title})
             assertEquals("芸術家",q.songs[0].artists.single().name);assertEquals("Disc 1",q.songs[0].album?.name)
             assertEquals(q.songs[0].id,q.songs[2].id);assertNotEquals(q.songs[0].playlistOccurrenceId,q.songs[2].playlistOccurrenceId)

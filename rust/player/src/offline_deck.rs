@@ -55,6 +55,19 @@ pub fn bridge(input: impl Read, mut out: impl Write) -> R<()> {
             }
             json!({"v":1,"warnings":index.warnings.len(),"rows":index.entries.into_iter().map(|e|json!([e.id,e.name(),e.tracks])).collect::<Vec<_>>()})
         }
+        Some("csv-export") => {
+            let spec: Value = serde_json::from_str(value)?;
+            if spec.as_object().map(|m| m.len()) != Some(2) {
+                return Err("invalid export request".into());
+            }
+            let id = spec["id"].as_str().ok_or("invalid ID")?;
+            crate::table::export_safe_csv(
+                &lib,
+                id,
+                Path::new(spec["path"].as_str().ok_or("invalid path")?),
+            )?;
+            json!({"v":1,"id":id})
+        }
         Some("csv-preview") => {
             let sheet = crate::table::file(Path::new(value))?;
             let preview: Vec<Vec<String>> = sheet

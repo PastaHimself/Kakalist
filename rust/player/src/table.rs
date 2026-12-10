@@ -225,6 +225,7 @@ pub(crate) fn mapped(path: &Path, hash: &str, m: &Mapping) -> io::Result<Vec<Tra
         }
     }
     let scope = LocalMedia::new(path, PathScope::PlaylistDirectory)?;
+    let safe = m.header && s.rows.first().is_some_and(|r| is_safe_header(r));
     let mut tracks = vec![];
     for row in s
         .rows
@@ -232,7 +233,17 @@ pub(crate) fn mapped(path: &Path, hash: &str, m: &Mapping) -> io::Result<Vec<Tra
         .skip(usize::from(m.header))
         .filter(|r| r.iter().any(|v| !v.trim().is_empty()))
     {
-        let get = |i: Option<usize>| i.and_then(|n| row.get(n)).map(String::as_str).unwrap_or("");
+        if safe && (row.len() != 4 || row.iter().any(|v| !v.starts_with(ESC))) {
+            return Err(bad());
+        }
+        let get = |i: Option<usize>| {
+            let raw = i.and_then(|n| row.get(n)).map(String::as_str).unwrap_or("");
+            if safe {
+                raw.strip_prefix(ESC).unwrap_or(raw)
+            } else {
+                raw
+            }
+        };
         let reference = get(Some(m.path));
         if reference.is_empty()
             || reference.contains(['\r', '\n'])
@@ -303,6 +314,126 @@ pub(crate) fn read_tracks(mut input: impl Read, n: usize) -> io::Result<Playlist
         return Err(bad());
     }
     Ok(Playlist::mapped(ts))
+}
+// Every data cell is prefixed, even if it looks harmless. Keep the prefix as text in spreadsheet programs.
+// Decode only within this marked dialect; ordinary third-party CSV is always literal.
+const ESC: &str = "text:";
+const SAFE_HEADERS: [&str; 4] = [
+    "path [Kakalist text v1]",
+    "title [Kakalist text v1]",
+    "artist [Kakalist text v1]",
+    "album [Kakalist text v1]",
+];
+pub fn is_safe_header(row: &[String]) -> bool {
+    row.iter().map(String::as_str).eq(SAFE_HEADERS)
+}
+pub fn safe_mapping() -> Mapping {
+    Mapping {
+        header: true,
+        path: 0,
+        title: Some(1),
+        artist: Some(2),
+        album: Some(3),
+    }
+}
+/// Never overwrites; hard-link publication exposes only a fully synced file. Unsupported filesystems fail closed.
+pub fn export_safe_csv(lib: &crate::library::Library, id: &str, dest: &Path) -> io::Result<()> {
+    use std::fs::OpenOptions;
+    use std::io::BufWriter;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let (entry, list) = lib.load(id)?;
+    if !dest.is_absolute()
+        || dest
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_none_or(|e| !e.eq_ignore_ascii_case("csv"))
+    {
+        return Err(bad());
+    }
+    let dir = dest.parent().ok_or_else(bad)?.canonicalize()?;
+    if entry.source.parent().ok_or_else(bad)?.canonicalize()? != dir {
+        return Err(io::Error::other(
+            "export beside the original playlist to preserve relative media paths",
+        ));
+    }
+    if !(1..=512).contains(&entry.tracks) {
+        return Err(bad());
+    }
+    let scope = LocalMedia::new(&entry.source, PathScope::PlaylistDirectory)?;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let (temp, file) = loop {
+        let t = dir.join(format!(
+            ".kakalist-export-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut op = OpenOptions::new();
+        op.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            op.mode(0o600);
+        }
+        match op.open(&t) {
+            Ok(f) => break (t, f),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    struct Guard(std::path::PathBuf);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+    let _g = Guard(temp.clone());
+    let mut out = BufWriter::new(file);
+    let header = SAFE_HEADERS.join(",") + "\r\n";
+    out.write_all(header.as_bytes())?;
+    let mut total = header.len();
+    for t in list.tracks() {
+        if !scope
+            .resolve(t.reference())
+            .ok()
+            .as_deref()
+            .is_some_and(audio_signature)
+        {
+            return Err(io::Error::other("missing or unsupported local media"));
+        }
+        for (i, s) in [t.reference(), t.title(), t.artist(), t.album()]
+            .into_iter()
+            .enumerate()
+        {
+            if s.len() + ESC.len() > MAX_CELL {
+                return Err(bad());
+            }
+            let b = s.as_bytes();
+            let n = ESC.len()
+                + b.len()
+                + b.iter().filter(|c| **c == b'"').count()
+                + 2
+                + if i == 3 { 2 } else { 1 };
+            total += n;
+            if total > MAX_BYTES {
+                return Err(bad());
+            }
+            out.write_all(b"\"text:")?;
+            for chunk in s.split_inclusive('"') {
+                out.write_all(chunk.as_bytes())?;
+                if chunk.ends_with('"') {
+                    out.write_all(b"\"")?;
+                }
+            }
+            out.write_all(if i == 3 { b"\"\r\n" } else { b"\"," })?;
+        }
+    }
+    out.flush()?;
+    out.get_ref().sync_all()?;
+    drop(out);
+    fs::hard_link(&temp, dest)?;
+    #[cfg(unix)]
+    fs::File::open(&dir)?.sync_all()?;
+    Ok(())
 }
 #[cfg(test)]
 mod tests {
