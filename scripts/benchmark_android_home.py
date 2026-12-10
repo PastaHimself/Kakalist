@@ -102,6 +102,10 @@ def main():
         raise ValueError("Disable Wi-Fi as well as enabling airplane mode before seeding")
     fixture_passed(shell("am", "instrument", "-w", "-r", "-e", "syntheticPerf", "1",
                          "-e", "class", f"{FIXTURE}#{METHOD}", runner), FIXTURE, METHOD)
+    shell("am", "force-stop", args.package)
+    verify = "verifySeedSurvivesFreshProcess"
+    fixture_passed(shell("am", "instrument", "-w", "-r", "-e", "syntheticPerf", "1",
+                         "-e", "class", f"{FIXTURE}#{verify}", runner), FIXTURE, verify)
     sample(shell, args.package)  # discard class/disk warm-up
     runs = [sample(shell, args.package) for _ in range(args.runs)]
     print(json.dumps(dict(build=args.build_label, sdk=sdk, abi=shell("getprop","ro.product.cpu.abi").strip(),

@@ -4,12 +4,14 @@ import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import com.metrolist.android.App
 import com.metrolist.android.BuildConfig
+import com.metrolist.android.locale.AppLocale
 import com.metrolist.shared.auth.AuthManager
 import com.metrolist.shared.model.Chip
 import com.metrolist.shared.model.HomeSection
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTube
+import com.metrolist.shared.state.applyContentRegion
 import com.metrolist.shared.viewmodels.HomeViewModel.HomeUiState
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -36,11 +38,7 @@ class HomeMenuPerfFixture {
         // Match HomeViewModel initialization on the subsequent fresh process, without networking.
         // Never derive a fixture key from a transient, pre-restore InnerTube session.
         AuthManager().restorePersistedSession()
-        val tube = GlobalYouTube.innerTube
-        val snapshot = tube.sessionSnapshot()
-        // Use the real internal cache key without making it part of the production public API.
-        val key = Class.forName("com.metrolist.shared.viewmodels.HomeViewModelKt")
-            .getMethod("homeCacheSessionKey", snapshot.javaClass).invoke(null, snapshot) as String
+        val (key, locale) = actualHomeIdentity(app)
         val shelves = List(8) { shelf ->
             HomeSection("Bench shelf ${shelf + 1}", List(12) { row ->
                 val n = (12 * shelf + row + 1).toString().padStart(3, '0')
@@ -49,11 +47,41 @@ class HomeMenuPerfFixture {
             }, isListStyle = true)
         }
         val state = HomeUiState(data = shelves, sections = shelves,
-            contentLocaleSignature = tube.locale.let { "${it.hl}:${it.gl}" }, sessionKey = key,
+            contentLocaleSignature = locale, sessionKey = key,
             chips = List(24) { Chip("Bench chip $it", params = "bench-$it") })
         val codec = Json { classDiscriminator = "_type" }
         Settings.shared.defaultOpenTab = "HOME"
         Settings.shared.lastHomePageJson = codec.encodeToString(HomeUiState.serializer(), state)
+        Settings.shared.flush() // Complete persistence before the instrumentation process exits.
         check(codec.decodeFromString(HomeUiState.serializer(), Settings.shared.lastHomePageJson) == state)
+    }
+
+    private fun actualHomeIdentity(app: App): Pair<String, String> {
+        // Original MetrolistApp applies the device content locale before creating Home.
+        GlobalYouTube.applyContentRegion(
+            contentCountry = Settings.shared.contentCountry,
+            contentLanguage = Settings.shared.contentLanguage,
+            systemLocale = AppLocale.systemLocale(app),
+        )
+        val tube=GlobalYouTube.innerTube
+        val snapshot=tube.sessionSnapshot()
+        val key=Class.forName("com.metrolist.shared.viewmodels.HomeViewModelKt")
+            .getMethod("homeCacheSessionKey", snapshot.javaClass).invoke(null, snapshot) as String
+        return key to tube.locale.let { "${it.hl}:${it.gl}" }
+    }
+
+    @Test
+    fun verifySeedSurvivesFreshProcess() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("syntheticPerf") == "1")
+        check(BuildConfig.DEBUG && (Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish")))
+        val app=InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as App
+        runBlocking { withTimeout(45_000) { app.startup.await() } }
+        check(!AuthManager().isLoggedIn && app.onboardingManager.isComplete && Settings.shared.defaultOpenTab=="HOME")
+        AuthManager().restorePersistedSession()
+        val (session, locale)=actualHomeIdentity(app)
+        val state=Json { classDiscriminator="_type" }.decodeFromString(HomeUiState.serializer(),Settings.shared.lastHomePageJson)
+        check(state.contentLocaleSignature==locale) { "Synthetic Home locale changed across restart" }
+        check(state.sessionKey==session) { "Synthetic Home session changed across restart" }
+        check(state.sections.size==8 && state.sections.sumOf { it.items.size }==96)
     }
 }
