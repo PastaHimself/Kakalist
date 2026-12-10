@@ -145,7 +145,7 @@ internal fun PlayerBottomControls(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (showQueueHandle) {
-            Spacer(modifier = Modifier.height(8.dp))
+            if (shelfFinish == MiniPlayerFinish.STANDARD) Spacer(modifier = Modifier.height(8.dp))
             if (LocalIsTv.current) {
                 Box(
                     modifier =

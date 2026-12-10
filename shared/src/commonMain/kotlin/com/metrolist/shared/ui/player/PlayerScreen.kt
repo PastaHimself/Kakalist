@@ -3078,6 +3078,7 @@ fun PlayerScreen(
                                                 // The player menu also opens the sleep timer.
                                                 showSleepTimerButton = !playerActionsAtBottom,
                                                 compactHandleSpace = usesCompactQueuePeek,
+                                                touchTarget = if (!isTv && platform.playerShelfFinish != MiniPlayerFinish.STANDARD) 48.dp else 40.dp,
                                                 shelfFinish = if (isTv) MiniPlayerFinish.STANDARD else platform.playerShelfFinish,
                                             )
                                         }
