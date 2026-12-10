@@ -1,0 +1,30 @@
+import unittest
+from unittest.mock import patch
+from home_ab.nofling import matching, measure
+from home_ab.compare import pixel_match
+
+class NoFling(unittest.TestCase):
+    def test_strict_anchor_windows(self):
+        for fn in (matching,pixel_match):
+            self.assertTrue(fn([(1,10,50)],[(1,12,53)]))
+            self.assertFalse(fn([(1,10,50)],[(1,19,50)]))
+            self.assertFalse(fn([(1,10,50)],[(2,10,50)]))
+    def control(self,final):
+        cmds=[]
+        def shell(*args):
+            cmds.append(args)
+            if args[0]=="pm": return "package:/data/app/test/base.apk"
+            if args[:2]==("am","start"): return "Status: ok\nTotalTime: 123"
+            if args[0]=="env": return "HOME_TOUCH_OK strokes=1 max_late_ms=3"
+            return ""
+        r=(0,0,500,700)
+        top=((1,0,40),(2,40,80))
+        held=((3,0,40),(4,40,80))
+        fling=((final,0,40),(final+1,40,80))
+        with patch("home_ab.nofling.wait_for",side_effect=[(r,k) for k in (top,top,held,held,top,fling)]),patch("home_ab.nofling.time.sleep"):
+            result=measure(shell,"example.app",True)
+        self.assertEqual(["hold","fling"],[c[-1] for c in cmds if c[0]=="env"])
+        return result
+    def test_positive_control_requires_extra_movement(self):
+        self.assertIn("fling",self.control(6))
+        with self.assertRaisesRegex(ValueError,"not distinguishable"): self.control(3)

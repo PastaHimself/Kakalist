@@ -93,6 +93,7 @@ def main():
     parser.add_argument("--disposable-emulator", required=True, action="store_true")
     parser.add_argument("--package", required=True, type=android_name)
     parser.add_argument("--serial")
+    parser.add_argument("--no-fling", action="store_true", help="Require API35 test APK gesture driver and calibration")
     parser.add_argument("--runs", type=int, choices=range(3,11), default=5)
     parser.add_argument("--build-label", required=True)
     args = parser.parse_args()
@@ -106,9 +107,17 @@ def main():
     verify = "verifySeedSurvivesFreshProcess"
     fixture_passed(shell("am", "instrument", "-w", "-r", "-e", "syntheticPerf", "1",
                          "-e", "class", f"{FIXTURE}#{verify}", runner), FIXTURE, verify)
-    sample(shell, args.package)  # discard class/disk warm-up
-    runs = [sample(shell, args.package) for _ in range(args.runs)]
-    print(json.dumps(dict(build=args.build_label, sdk=sdk, abi=shell("getprop","ro.product.cpu.abi").strip(),
+    run = sample
+    calibration = None
+    if args.no_fling:
+        from home_ab.nofling import measure
+        if sdk != 35:
+            raise ValueError("No-fling driver is scoped to API 35")
+        calibration = measure(shell, args.package, calibrate=True)
+        run = measure
+    run(shell, args.package)  # discard warm-up
+    runs = [run(shell, args.package) for _ in range(args.runs)]
+    print(json.dumps(dict(build=args.build_label, calibration=calibration, sdk=sdk, abi=shell("getprop","ro.product.cpu.abi").strip(),
                           resolution=shell("wm","size").strip(), density=shell("wm","density").strip(),
                           samples=runs, median_launch_total_ms=statistics.median(r["launch_total_ms"] for r in runs),
                           median_frame_p95_ms={k:statistics.median(r[k]["p95_ms"] for r in runs)

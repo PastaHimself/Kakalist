@@ -12,7 +12,7 @@ for block in A1 B1 B2 A2; do
   [[ "$(adb shell pm clear com.metrolist.music.debug | tr -d '\r')" == Success ]]
   h=$(sha256sum "$app" | cut -d' ' -f1)
   t=$(sha256sum "$common" | cut -d' ' -f1)
-  timeout -k 5 300 python3 scripts/benchmark_android_home.py --disposable-emulator --serial "$ANDROID_SERIAL" \
+  timeout -k 5 300 python3 scripts/benchmark_android_home.py --no-fling --disposable-emulator --serial "$ANDROID_SERIAL" \
     --package com.metrolist.music.debug --build-label "$label;block=$block;exact-installed-app=$h;same-test=$t" --runs 3 >"$RUNNER_TEMP/ab-json/$block.json"
   cat "$RUNNER_TEMP/ab-json/$block.json"
 done
