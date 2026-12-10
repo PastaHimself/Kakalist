@@ -206,7 +206,7 @@ jobs:
           submodules: recursive
       - name: Resolve the exact official Gradle toolchain plugin from verified artifacts
         run: |
-          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker --with-android-marker
           echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
       - name: Verify pinned FFmpeg/JNI Maven inputs before starting the native compilation
         run: python3 rust/player/scripts/prefetch_desktop_jars.py "$RUNNER_TEMP/ffmpeg-build/downloads"
