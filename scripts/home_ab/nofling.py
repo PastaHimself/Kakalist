@@ -25,9 +25,14 @@ def matching(a,b):
     return all(abs(x-y)<=8 for p,q in zip(a,b) for x,y in zip(p[1:],q[1:]))
 
 def measure(shell,pkg,calibrate=False):
-    apk=shell("pm","path",pkg+".test").strip()
-    if not re.fullmatch(r"package:/[a-zA-Z0-9_=/+.~-]+/base\.apk",apk):
-        raise ValueError("Expected one installed test APK")
+    def installed_apk(package):
+        apk=shell("pm","path",package).strip()
+        if not re.fullmatch(r"package:/[a-zA-Z0-9_=/+.~-]+/base\.apk",apk):
+            raise ValueError("Expected one installed base APK for each package")
+        return apk[8:]
+    # Android test APKs need not duplicate Kotlin stdlib from the target.
+    # Load both dex paths in the external shell VM, never inside the measured process.
+    classpath=installed_apk(pkg+".test")+":"+installed_apk(pkg)
     def start():
         shell("am","force-stop",pkg)
         launch=shell("am","start","-W","-n",pkg+"/com.metrolist.android.MainActivity","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER")
@@ -40,7 +45,7 @@ def measure(shell,pkg,calibrate=False):
     high,low=y+(yy-y)//4,y+3*(yy-y)//4
     def drive(mode,reverse=False,strokes=3):
         a,b=(high,low) if reverse else (low,high)
-        out=shell("env","CLASSPATH="+apk[8:],"app_process","/system/bin","com.metrolist.android.perf.HomeTouchDriver",str((x+xx)//2),str(a),str(b),str(strokes),mode)
+        out=shell("env","CLASSPATH="+classpath,"app_process","/system/bin","com.metrolist.android.perf.HomeTouchDriver",str((x+xx)//2),str(a),str(b),str(strokes),mode)
         m=re.fullmatch(r"HOME_TOUCH_OK strokes=(\d) max_late_ms=(\d+)",out.strip())
         if not m or int(m[1])!=strokes or int(m[2])>60: raise ValueError("External gesture driver did not complete on time")
         return int(m[2])

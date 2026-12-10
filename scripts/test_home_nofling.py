@@ -13,7 +13,7 @@ class NoFling(unittest.TestCase):
         cmds=[]
         def shell(*args):
             cmds.append(args)
-            if args[0]=="pm": return "package:/data/app/test/base.apk"
+            if args[0]=="pm": return "package:/data/app/"+args[-1]+"/base.apk"
             if args[:2]==("am","start"): return "Status: ok\nTotalTime: 123"
             if args[0]=="env": return "HOME_TOUCH_OK strokes=1 max_late_ms=3"
             return ""
@@ -24,6 +24,7 @@ class NoFling(unittest.TestCase):
         with patch("home_ab.nofling.wait_for",side_effect=[(r,k) for k in (top,top,held,held,top,fling)]),patch("home_ab.nofling.time.sleep"):
             result=measure(shell,"example.app",True)
         self.assertEqual(["hold","fling"],[c[-1] for c in cmds if c[0]=="env"])
+        self.assertTrue(all(c[1]=="CLASSPATH=/data/app/example.app.test/base.apk:/data/app/example.app/base.apk" for c in cmds if c[0]=="env"))
         return result
     def test_positive_control_requires_extra_movement(self):
         self.assertIn("fling",self.control(6))
