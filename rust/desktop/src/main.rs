@@ -96,10 +96,11 @@ impl App {
             return Ok(());
         }
         let (_, p) = self.lib.load(id).map_err(|e| e.to_string())?;
-        self.selected = Some(i);
         if p.tracks().len() > 512 {
             return Err("This native view supports up to 512 tracks.".into());
         }
+        // Commit identity, visible rows and cursor together, only after validation.
+        self.selected = Some(i);
         self.list = Some(p);
         self.track = 0;
         Ok(())
@@ -212,10 +213,12 @@ impl App {
         .map_err(|e| e.to_string())?;
         let id = s.playlist_id().to_owned();
         let track = s.index();
+        // Validate that this view can represent the exact requested occurrence BEFORE
+        // opening an output device. A core/CLI snapshot can exceed the GUI limit.
+        let i = self.entries.iter().position(|e| e.id == id)
+            .ok_or("Saved playlist is not in this library view.")?;
+        self.select(i)?;
         let p = Player::new(s)?;
-        if let Some(i) = self.entries.iter().position(|e| e.id == id) {
-            self.select(i)?;
-        }
         self.track = track;
         self.player = Some(p);
         self.message = if restore {
@@ -614,4 +617,39 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    #[test]
+    fn oversized_legacy_snapshot_never_retargets_visible_duplicate_or_export() {
+        let root = std::env::temp_dir().join(format!("kakalist-selection-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let lib = Library::open(root.clone()).unwrap();
+        let small = root.join("a.m3u");
+        let large = root.join("b.m3u");
+        std::fs::write(root.join("match.wav"), b"RIFF\x24\0\0\0WAVE").unwrap();
+        std::fs::write(&small, "match.wav\nmatch.wav\n").unwrap();
+        std::fs::write(&large, "other.wav\n".repeat(513)).unwrap();
+        let good = lib.import(&small).unwrap().entry.id;
+        let oversized = lib.import(&large).unwrap().entry.id;
+        let mut app = App::new(lib);
+        let index = |a: &App, id: &str| a.entries.iter().position(|e| e.id == id).unwrap();
+        let selected = index(&app, &good);
+        app.select(selected).unwrap();
+        app.track = 1;
+        assert!(app.select(index(&app, &oversized)).is_err());
+        assert_eq!(app.selected, Some(selected));
+        assert_eq!(app.track, 1);
+        assert_eq!(app.list.as_ref().unwrap().tracks().len(), 2);
+        let path = root.join("out.csv");
+        app.export_path = Some(path.to_str().unwrap().to_string());
+        app.export().unwrap();
+        let exported = std::fs::read_to_string(path).unwrap();
+        assert_eq!(exported.matches("match.wav").count(), 2);
+        assert!(!exported.contains("other.wav"));
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
