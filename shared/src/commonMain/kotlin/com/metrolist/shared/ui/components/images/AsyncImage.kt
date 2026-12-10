@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,6 +30,13 @@ import com.metrolist.shared.ui.player.ShareMiniPlayerArtwork
 import com.metrolist.shared.utils.isDesktop
 import com.metrolist.shared.utils.rememberCachedArtworkPreview
 
+private val LocalAnimateArtwork = staticCompositionLocalOf { true }
+
+/** Dense Android Home: preserve artwork size and request/cache behavior, without per-tile visual timers. */
+@Composable
+fun StaticFeedArtwork(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalAnimateArtwork provides false, content = content)
+
 @Composable
 fun AsyncImage(
     url: String?,
@@ -40,12 +49,13 @@ fun AsyncImage(
     previewUrl: String? = null,
     saturation: Float = 1f,
 ) {
+    val animateArtwork = LocalAnimateArtwork.current
     val context = LocalPlatformContext.current
     val sizeResolver = rememberConstraintsSizeResolver()
     val preview = rememberCachedArtworkPreview(url, previewUrl)
     val decodeScale = if (contentScale == ContentScale.Fit || contentScale == ContentScale.Inside) Scale.FIT else Scale.FILL
     val request =
-        remember(url, context, sizeResolver, decodeScale, preview) {
+        remember(url, context, sizeResolver, decodeScale, preview, animateArtwork) {
             ImageRequest
                 .Builder(context)
                 .data(url)
@@ -53,7 +63,7 @@ fun AsyncImage(
                 .error(preview?.second?.image)
                 .size(sizeResolver)
                 .scale(decodeScale)
-                .crossfade(true)
+                .crossfade(animateArtwork)
                 .build()
         }
     val painter = rememberAsyncImagePainter(model = request, contentScale = contentScale)
@@ -79,7 +89,7 @@ fun AsyncImage(
             } else {
                 ImageLoadingPlaceholder(
                     modifier = Modifier.fillMaxSize(),
-                    animated = state !is AsyncImagePainter.State.Error,
+                    animated = animateArtwork && state !is AsyncImagePainter.State.Error,
                 )
             }
         }

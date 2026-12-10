@@ -105,6 +105,7 @@ import com.metrolist.shared.ui.localizedYouTubeRequestError
 import com.metrolist.shared.ui.navigation.LocalRootContentActive
 import com.metrolist.shared.ui.screens.HomeContent
 import com.metrolist.shared.ui.screens.HomeShelf
+import com.metrolist.shared.ui.components.images.StaticFeedArtwork
 import com.metrolist.shared.ui.screens.homeContentText
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -399,10 +400,10 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                homeContent()
+                StaticFeedArtwork(homeContent)
             }
         } else {
-            homeContent()
+            StaticFeedArtwork(homeContent)
         }
 
         if (!isTv) {
