@@ -16,15 +16,19 @@ DEVELOCITY={DM+".pom":"19327f68f212db14a5fc2697e0dc5f8c998d96d5e4dd8750f8038e50e
  D+".pom":"541e03c9ce73d7da7662f5f6c68cf9e2f632977a1b8f9e751af5eb7de7ab3ada",
  D+".module":"91ea35b08f468e093d0e7e16414be5481d723855b97d686ca5fbbbf6013ee114",
  D+".jar":"fb61c937faae81a533da88e538b2429b57966b00c047603580091f484d1e870e"}
-KOTLIN_MARKER="org/jetbrains/kotlin/multiplatform/org.jetbrains.kotlin.multiplatform.gradle.plugin/2.5.0/org.jetbrains.kotlin.multiplatform.gradle.plugin-2.5.0.pom"
-ANDROID_MARKER=KOTLIN_MARKER.replace("kotlin/multiplatform","kotlin/android").replace("kotlin.multiplatform","kotlin.android")
-def kotlin_marker(repo,android=False):
-    # Independently published POMs differ in optional publisher metadata, not the exact implementation coordinate.
+KOTLIN_MARKERS={
+    # id: (exact upstream implementation, Maven Central POM SHA-256, Gradle Portal POM SHA-256).
+    "org.jetbrains.kotlin.multiplatform":("kotlin-gradle-plugin","d8cddc3b217eaa25e1c3aeeb21a513c6ab68cde2fe76c337d3d73c1fe0e8dcdb","9b94b839ab8b75abea745a4421c9615337034264fc81cd1b5d575401e45ac7b9"),
+    "org.jetbrains.kotlin.android":("kotlin-gradle-plugin","effd07a22c4909a546888d9988a38e7ccac232c1832fc2d3dea20eaf0bd80727","009f66bb0b62f204de3c47ad08600d8a80125cf9b686b48e98500576381ac672"),
+    "org.jetbrains.kotlin.plugin.serialization":("kotlin-serialization","5bc92a485d9f338f16b5bd251ee519fc5098b523bdba429dcba409ec676fc327","2fb4961597a0df10fefec4a01a300c0de8311261e53fc01f4a8c8ac760218076"),
+    "org.jetbrains.kotlin.plugin.compose":("compose-compiler-gradle-plugin","e3d070ebb7910452578628845974f3ae1d2106362ff8875b4f2509a141946ce9","8d53baa599068bbb48ce30a7cb7ccf869274e62e103d75cdb1a0cb8f3c2dbad7"),
+}
+def kotlin_marker(repo,plugin):
     import xml.etree.ElementTree as ET
-    origins=[("https://repo.maven.apache.org/maven2/","repo.maven.apache.org","d8cddc3b217eaa25e1c3aeeb21a513c6ab68cde2fe76c337d3d73c1fe0e8dcdb"),(BASE,"plugins.gradle.org","9b94b839ab8b75abea745a4421c9615337034264fc81cd1b5d575401e45ac7b9")]
-    path=ANDROID_MARKER if android else KOTLIN_MARKER
-    if android:
-        origins=[(origin,host,sha) for (origin,host,_),sha in zip(origins,["effd07a22c4909a546888d9988a38e7ccac232c1832fc2d3dea20eaf0bd80727","009f66bb0b62f204de3c47ad08600d8a80125cf9b686b48e98500576381ac672"])]
+    impl,central,portal=KOTLIN_MARKERS[plugin]
+    origins=[("https://repo.maven.apache.org/maven2/","repo.maven.apache.org",central),(BASE,"plugins.gradle.org",portal)]
+    artifact=plugin+".gradle.plugin"
+    path=f"{plugin.replace('.','/')}/{artifact}/2.5.0/{artifact}-2.5.0.pom"
     for n,(origin,host,digest) in enumerate(origins):
         try:
             with urllib.request.urlopen(origin+path,timeout=15) as r:
@@ -33,7 +37,7 @@ def kotlin_marker(repo,android=False):
                 b=r.read(16385)
             if len(b)>16384 or hashlib.sha256(b).hexdigest()!=digest:raise ValueError("Kotlin marker digest mismatch")
             tree=ET.fromstring(b);deps=tree.findall("{*}dependencies/{*}dependency")
-            if len(deps)!=1 or [deps[0].findtext("{*}"+k) for k in ("groupId","artifactId","version")]!=["org.jetbrains.kotlin","kotlin-gradle-plugin","2.5.0"]:raise ValueError("unexpected Kotlin marker implementation")
+            if len(deps)!=1 or [deps[0].findtext("{*}"+k) for k in ("groupId","artifactId","version")]!=["org.jetbrains.kotlin",impl,"2.5.0"]:raise ValueError("unexpected Kotlin marker implementation")
             target=repo/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b);return
         except OSError:
             if n==len(origins)-1:raise
@@ -67,14 +71,12 @@ def main(root,with_scan_plugin=False,with_kotlin_marker=False,with_android_marke
 """
     if with_scan_plugin:
         script=script.replace("filter {", "filter {\n          includeModule 'com.gradle.develocity', 'com.gradle.develocity.gradle.plugin'\n          includeModule 'com.gradle', 'develocity-gradle-plugin'")
-    if with_kotlin_marker:
-        kotlin_marker(repo)
-        script=script.replace("filter {", "filter {\n          includeModule 'org.jetbrains.kotlin.multiplatform', 'org.jetbrains.kotlin.multiplatform.gradle.plugin'")
-    if with_android_marker:
-        kotlin_marker(repo,android=True)
-        script=script.replace("filter {", "filter {\n          includeModule 'org.jetbrains.kotlin.android', 'org.jetbrains.kotlin.android.gradle.plugin'")
+    selected=[plugin for plugin in KOTLIN_MARKERS if (with_android_marker if plugin=="org.jetbrains.kotlin.android" else with_kotlin_marker)]
+    for plugin in selected:
+        kotlin_marker(repo,plugin)
+        script=script.replace("filter {", f"filter {{\n          includeModule '{plugin}', '{plugin}.gradle.plugin'")
     (root/"plugin.init.gradle").write_text(script)
-    print(f"Verified {len(pins)+int(with_kotlin_marker)+int(with_android_marker)} official plugin artifacts against pinned SHA-256")
+    print(f"Verified {len(pins)+len(selected)} official plugin artifacts against pinned SHA-256")
 if __name__=="__main__":
     import argparse
     ap=argparse.ArgumentParser();ap.add_argument("root",type=pathlib.Path);ap.add_argument("--with-develocity",action="store_true");ap.add_argument("--with-kotlin-marker",action="store_true");ap.add_argument("--with-android-marker",action="store_true");a=ap.parse_args()
