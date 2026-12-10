@@ -48,7 +48,7 @@ jobs:
           RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_android_jni.sh "$RUNNER_TEMP/kakalist-jni"
       - name: Verify the exact official Gradle toolchain plugin before Android build
         run: |
-          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker --with-android-marker
           echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
       - name: Build unsigned-for-release debug application and test APK
         run: |

@@ -17,24 +17,28 @@ DEVELOCITY={DM+".pom":"19327f68f212db14a5fc2697e0dc5f8c998d96d5e4dd8750f8038e50e
  D+".module":"91ea35b08f468e093d0e7e16414be5481d723855b97d686ca5fbbbf6013ee114",
  D+".jar":"fb61c937faae81a533da88e538b2429b57966b00c047603580091f484d1e870e"}
 KOTLIN_MARKER="org/jetbrains/kotlin/multiplatform/org.jetbrains.kotlin.multiplatform.gradle.plugin/2.5.0/org.jetbrains.kotlin.multiplatform.gradle.plugin-2.5.0.pom"
-def kotlin_marker(repo):
+ANDROID_MARKER=KOTLIN_MARKER.replace("kotlin/multiplatform","kotlin/android").replace("kotlin.multiplatform","kotlin.android")
+def kotlin_marker(repo,android=False):
     # Independently published POMs differ in optional publisher metadata, not the exact implementation coordinate.
     import xml.etree.ElementTree as ET
     origins=[("https://repo.maven.apache.org/maven2/","repo.maven.apache.org","d8cddc3b217eaa25e1c3aeeb21a513c6ab68cde2fe76c337d3d73c1fe0e8dcdb"),(BASE,"plugins.gradle.org","9b94b839ab8b75abea745a4421c9615337034264fc81cd1b5d575401e45ac7b9")]
+    path=ANDROID_MARKER if android else KOTLIN_MARKER
+    if android:
+        origins=[(origin,host,sha) for (origin,host,_),sha in zip(origins,["effd07a22c4909a546888d9988a38e7ccac232c1832fc2d3dea20eaf0bd80727","009f66bb0b62f204de3c47ad08600d8a80125cf9b686b48e98500576381ac672"])]
     for n,(origin,host,digest) in enumerate(origins):
         try:
-            with urllib.request.urlopen(origin+KOTLIN_MARKER,timeout=15) as r:
+            with urllib.request.urlopen(origin+path,timeout=15) as r:
                 u=urllib.parse.urlsplit(r.geturl())
                 if (u.scheme,u.hostname)!=("https",host):raise ValueError("unexpected marker origin")
                 b=r.read(16385)
             if len(b)>16384 or hashlib.sha256(b).hexdigest()!=digest:raise ValueError("Kotlin marker digest mismatch")
             tree=ET.fromstring(b);deps=tree.findall("{*}dependencies/{*}dependency")
             if len(deps)!=1 or [deps[0].findtext("{*}"+k) for k in ("groupId","artifactId","version")]!=["org.jetbrains.kotlin","kotlin-gradle-plugin","2.5.0"]:raise ValueError("unexpected Kotlin marker implementation")
-            target=repo/KOTLIN_MARKER;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b);return
+            target=repo/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b);return
         except OSError:
             if n==len(origins)-1:raise
 
-def main(root,with_scan_plugin=False,with_kotlin_marker=False):
+def main(root,with_scan_plugin=False,with_kotlin_marker=False,with_android_marker=False):
     root.mkdir(parents=True,exist_ok=False);repo=root/"repository"
     pins={**PINS,**(DEVELOCITY if with_scan_plugin else {})}
     for key,expected in pins.items():
@@ -66,9 +70,12 @@ def main(root,with_scan_plugin=False,with_kotlin_marker=False):
     if with_kotlin_marker:
         kotlin_marker(repo)
         script=script.replace("filter {", "filter {\n          includeModule 'org.jetbrains.kotlin.multiplatform', 'org.jetbrains.kotlin.multiplatform.gradle.plugin'")
+    if with_android_marker:
+        kotlin_marker(repo,android=True)
+        script=script.replace("filter {", "filter {\n          includeModule 'org.jetbrains.kotlin.android', 'org.jetbrains.kotlin.android.gradle.plugin'")
     (root/"plugin.init.gradle").write_text(script)
-    print(f"Verified {len(pins)+int(with_kotlin_marker)} official plugin artifacts against pinned SHA-256")
+    print(f"Verified {len(pins)+int(with_kotlin_marker)+int(with_android_marker)} official plugin artifacts against pinned SHA-256")
 if __name__=="__main__":
     import argparse
-    ap=argparse.ArgumentParser();ap.add_argument("root",type=pathlib.Path);ap.add_argument("--with-develocity",action="store_true");ap.add_argument("--with-kotlin-marker",action="store_true");a=ap.parse_args()
-    main(a.root,a.with_develocity,a.with_kotlin_marker)
+    ap=argparse.ArgumentParser();ap.add_argument("root",type=pathlib.Path);ap.add_argument("--with-develocity",action="store_true");ap.add_argument("--with-kotlin-marker",action="store_true");ap.add_argument("--with-android-marker",action="store_true");a=ap.parse_args()
+    main(a.root,a.with_develocity,a.with_kotlin_marker,a.with_android_marker)
