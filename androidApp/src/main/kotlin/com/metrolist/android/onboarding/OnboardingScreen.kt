@@ -26,6 +26,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.brand_discord
 import com.metrolist.shared.generated.resources.brand_google
+import com.metrolist.shared.generated.resources.app_name
 import com.metrolist.shared.generated.resources.brand_lastfm
 import com.metrolist.shared.generated.resources.continue_action
 import com.metrolist.shared.generated.resources.finish
@@ -53,7 +54,6 @@ import com.metrolist.shared.generated.resources.onboarding_playback_description
 import com.metrolist.shared.generated.resources.onboarding_welcome_description
 import com.metrolist.shared.generated.resources.settings_localization
 import com.metrolist.shared.generated.resources.settings_playback
-import com.metrolist.shared.generated.resources.side_menu_welcome
 import com.metrolist.shared.generated.resources.yes
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -385,7 +385,7 @@ internal fun OnboardingScreen(
 private fun OnboardingPage.title(): String =
     stringResource(
         when (this) {
-            OnboardingPage.WELCOME -> Res.string.side_menu_welcome
+            OnboardingPage.WELCOME -> Res.string.app_name
             OnboardingPage.MIGRATION -> Res.string.onboarding_migration_title
             OnboardingPage.MIGRATION_COMPLETE -> Res.string.onboarding_migration_complete_title
             OnboardingPage.CRASH_REPORTS -> Res.string.onboarding_crash_reports_title
