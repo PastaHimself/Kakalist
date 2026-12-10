@@ -5,13 +5,13 @@ from benchmark_android_library import tap, wait_for
 from editorial_view import frame
 from profile_android_interaction import adb
 from verify import PKG
+from offline import wait_offline
 def smoke():
     assert os.environ.get("GITHUB_ACTIONS")=="true"
     s=lambda *a: adb("emulator-5554",*a)
     assert s("getprop","ro.boot.qemu").strip()=="1" or s("getprop","ro.kernel.qemu").strip()=="1"
     assert s("getprop","ro.build.version.sdk").strip()=="35"
-    assert s("settings","get","global","airplane_mode_on").strip()=="1"
-    assert s("settings","get","global","wifi_on").strip()=="0"
+    wait_offline(s)
     s("am","start","-W","-n",PKG+"/com.metrolist.android.perf.HomeFixtureActivity")
     tap(s,PKG,"Prepare 96 synthetic Home tracks in the isolated benchmark app")
     wait_for(s,PKG,lambda ns: next((True for n in ns if n.get("text","").startswith("Ready.")),None))

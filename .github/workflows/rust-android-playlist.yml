@@ -291,7 +291,7 @@ jobs:
 
   isolated-home-apk:
     name: Verify isolated release-like Home on synthetic API35
-    if: github.event.before == '27e9ea59700ef0d6fc8615109d1b18316f4320c4'
+    if: github.event.before == 'ca7b4256dab0669aa1e0589d6d8c952a2994ea34'
     needs: android-emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 100
