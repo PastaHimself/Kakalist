@@ -62,6 +62,10 @@ internal class UserPlaylistSourceCache {
         localPlaylists to remotePlaylists.takeIf { remoteAccount == account }.orEmpty()
 }
 
+/** Legacy Room rows and account keys have no proven ownership in scoped mode. Keep reads lazy. */
+internal fun <T> pickerSource(scoped: Boolean, currentProfile: () -> T, legacy: () -> T): T =
+    if (scoped) currentProfile() else legacy()
+
 /** Visit-local picker metadata only. Never persist identities or import unscoped Room catalogue rows. */
 internal class ProfilePlaylistCache(private val guard:(Int,Int,Int,Int)->Boolean){
     data class Ticket(val profile:Int,val generation:Int)
@@ -172,7 +176,7 @@ object LibraryContentState {
         if (!active) {
             playlistObservationJob?.cancel()
             playlistObservationJob = null
-        } else if (playlistObservationJob == null) {
+        } else if (scoped == null && playlistObservationJob == null) {
             playlistObservationJob =
                 AppState.scope.launch {
                     database.dao().allPlaylists().collect { playlists ->
@@ -272,7 +276,7 @@ object LibraryContentState {
 
     private fun refreshUserPlaylists() {
         val generation = ++playlistRefreshGeneration
-        val accountKey = currentPlaylistAccountKey()
+        val accountKey = pickerSource(scoped != null, { null }, { currentPlaylistAccountKey() })
         val scopedKey=scoped?.let{scopedAccount()}
         val ticket=scoped?.begin(scopedKey)
         if(scoped!=null)publishUserPlaylists()
@@ -290,9 +294,11 @@ object LibraryContentState {
                                 return@launch
                             }
                             YouTubeSyncState.succeeded("playlists")
-                            database
-                                .preserveKnownPlaylistEditability(result.items, result.unresolvedPlaylistEditabilityIds)
-                                .filterIsInstance<PlaylistItem>()
+                            // The scoped picker stores display metadata only; never look up edit authority
+                            // by a shared Room playlist ID, including an ID shared by two accounts.
+                            (if (scoped != null) result.items else database.preserveKnownPlaylistEditability(
+                                result.items, result.unresolvedPlaylistEditabilityIds,
+                            )).filterIsInstance<PlaylistItem>()
                         } else {
                             emptyList()
                         }
@@ -304,19 +310,18 @@ object LibraryContentState {
                         YouTubeSyncState.failed("playlists") { fetchLibraryData(force = true) }
                         return@launch
                     }
-                if (generation != playlistRefreshGeneration || accountKey != currentPlaylistAccountKey()) return@launch
+                if (generation != playlistRefreshGeneration || (scoped == null && accountKey != currentPlaylistAccountKey())) return@launch
                 if(scoped!=null){
                     if(scopedKey!=scopedAccount()||ticket==null||!scoped.store(ticket,remotePlaylists))return@launch
-                }else playlistSources.updateRemote(remotePlaylists, accountKey)
+                }else playlistSources.updateRemote(remotePlaylists, requireNotNull(accountKey))
                 publishUserPlaylists()
             }
     }
 
     private fun publishUserPlaylists() {
-        val (allLocal, legacyRemote) = playlistSources.snapshot(currentPlaylistAccountKey())
-        // No historical Room row proves account ownership; the opt-in remote picker excludes ALL such rows.
-        val localPlaylists=if(scoped==null)allLocal else emptyList()
-        val cachedRemotePlaylists=scoped?.view(scopedAccount())?:legacyRemote
+        val (localPlaylists, cachedRemotePlaylists) = pickerSource(scoped != null, {
+            emptyList<PlaylistEntity>() to scoped?.view(scopedAccount()).orEmpty()
+        }, { playlistSources.snapshot(currentPlaylistAccountKey()) })
         val remotePlaylists =
             cachedRemotePlaylists.filterNot { LibraryDeletionTracker.isDeleted("playlist:${it.id.removePrefix("VL")}") }
         val playlists = mutableListOf<UserPlaylist>()

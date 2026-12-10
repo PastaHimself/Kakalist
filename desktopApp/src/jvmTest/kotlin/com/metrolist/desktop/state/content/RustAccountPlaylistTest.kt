@@ -62,6 +62,24 @@ class RustAccountPlaylistTest {
         cache.begin("fixture-a");assertTrue(cache.view("fixture-a").isEmpty())
         assertFalse(native(7,1,8,1));assertFalse(native(7,1,7,2));assertTrue(native(7,1,7,1))
     }
+    @Test fun scopedPickerDoesNotConsultUnownedSourcesEvenWhenSignedOutOrEmpty() {
+        val path = System.getenv("KAKALIST_TEST_PLAYLIST_JNI"); assumeTrue(path != null)
+        val cache = ProfilePlaylistCache(requireNotNull(RustAccountPlaylistNative.refreshGuard(path)))
+        var legacyReads = 0
+        fun visible(profile: String?, isolated: Boolean) = pickerSource(isolated, {
+            cache.view(profile).map { it.title }
+        }, { legacyReads++; listOf("legacy-unscoped-title") })
+        val a = cache.begin("A")
+        assertTrue(cache.store(a, listOf(PlaylistItem("shared", "A only", null))))
+        assertEquals(listOf("A only"), visible("A", true))
+        cache.begin("B")
+        assertTrue(visible("B", true).isEmpty())
+        cache.purge()
+        assertTrue(visible(null, true).isEmpty())
+        assertEquals(0, legacyReads)
+        assertEquals(listOf("legacy-unscoped-title"), visible(null, false))
+        assertEquals(1, legacyReads)
+    }
     @Test fun delayedSyntheticRefreshCannotRepopulateAProfileAfterSwitchOrEviction() {
         val path=System.getenv("KAKALIST_TEST_PLAYLIST_JNI");assumeTrue(path!=null)
         val cache=ProfilePlaylistCache(requireNotNull(RustAccountPlaylistNative.refreshGuard(path)))

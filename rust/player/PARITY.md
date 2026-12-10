@@ -134,3 +134,11 @@ The independent native frontend now owns a visible first-page Songs metadata jou
 **iOS saved-set selector (opt-in build).** The existing private offline SwiftUI sheet offers read-only snapshot pages, track availability and duplicate ordinals, followed by explicit selection in the actual iOS player. No file URLs or account names are listed. Linux exercised the same public C ABI with generated media: three occurrences, source M3U removed, no changed persisted bytes during browse, and exact duplicate #2 opened. A third clean app process is required by the simulator fixture to browse and start the saved duplicate, then verify playback continues past an invalid selection. The fixture calls the app bridge, not physical or automated UI taps. Neither a Linux C ABI result nor a SwiftUI source edit establishes an installed iOS UI, AVAudioSession behavior or release parity.
 
 **Apple interruption/route gate (test candidate).** A fourth fresh debug-only simulator launch starts a duplicate at occurrence two and posts synthetic AVAudioSession interruption/old-output-removed notifications on the original app's notification bus. It requires stable pause without permission to resume; actual advancing position when an eligible interruption ends; and no unwanted resumption after a route was lost during interruption. It never signs in, changes a physical audio route or places a call. This exercises the existing original iOS OS-adapter behavior; it does not replace Apple's audio session with Rust. Source and Linux tests cannot prove this Apple runtime gate; physical headphones, Bluetooth and calls require separate device validation.
+
+**Desktop scoped playlist picker input ownership.** When the experimental guarded picker is
+enabled, its display refresh uses only the current provider reply. It does not subscribe to
+unowned Room picker rows, enrich a remote row from unowned stored editability, or read the
+legacy email-derived picker key. Missing/invalid scope returns an empty picker; switching
+does not fall back to another profile. The default picker still uses its existing sources.
+This does not isolate the whole Library screen, change provider session custody, or persist
+account snapshots. The original shared deletion-suppression policy still applies.
