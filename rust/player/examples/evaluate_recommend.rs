@@ -10,9 +10,22 @@ fn noise(mut n: u32) -> u32 {
     n ^ (n >> 16)
 }
 fn main() {
-    let mut totals = [[0.0; 3]; 5];
+    for shifted in [false, true] {
+        evaluate(shifted);
+    }
+}
+fn evaluate(shifted: bool) {
+    println!(
+        "Evaluation: {}",
+        if shifted {
+            "taste reversal, history held fixed"
+        } else {
+            "aligned tastes"
+        }
+    );
+    let mut totals = [[0.0; 3]; 6];
     let mut runs = 0;
-    let mut times: [Vec<u128>; 5] = Default::default();
+    let mut times: [Vec<u128>; 6] = Default::default();
     for world in 0..4u32 {
         // Hidden editorial relevance is broad genre + preferred substyle, never chart score.
         // Metadata is deliberately noisy: some rows drop/mislabel genre or have no tags.
@@ -79,9 +92,42 @@ fn main() {
             let now = Instant::now();
             let cold = rank(&catalog[512..], &[], &[], 10).unwrap().ids;
             times[4].push(now.elapsed().as_nanos());
+            let now = Instant::now();
+            let seed_rows = seeds
+                .iter()
+                .map(|id| catalog[*id as usize])
+                .collect::<Vec<_>>();
+            let mut overlap = catalog[512..]
+                .iter()
+                .map(|t| {
+                    let best = seed_rows
+                        .iter()
+                        .map(|seed| {
+                            let union = (seed.tags | t.tags).count_ones();
+                            let jaccard = if union > 0 {
+                                1000 * (seed.tags & t.tags).count_ones() / union
+                            } else {
+                                0
+                            };
+                            jaccard + u32::from(seed.artist != 0 && seed.artist == t.artist) * 220
+                        })
+                        .max()
+                        .unwrap_or(0);
+                    (
+                        std::cmp::Reverse(best),
+                        std::cmp::Reverse(t.popularity),
+                        std::cmp::Reverse(t.released),
+                        t.id,
+                    )
+                })
+                .collect::<Vec<_>>();
+            overlap.sort_unstable();
+            let simple = overlap[..10].iter().map(|t| t.3).collect::<Vec<_>>();
+            times[5].push(now.elapsed().as_nanos());
+            let target = if shifted { (g + 4) % 8 } else { g };
             let gain = |id: u32| {
                 let (a, b) = truth[&id];
-                if a == g {
+                if a == target {
                     if b == st {
                         3u32
                     } else {
@@ -103,7 +149,7 @@ fn main() {
                 .collect::<Vec<_>>();
             ideal.sort_unstable_by(|a, b| b.cmp(a));
             let denom = dcg(&ideal[..10]);
-            for (i, s) in [ours, p, r, pd, cold].iter().enumerate() {
+            for (i, s) in [ours, p, r, pd, cold, simple].iter().enumerate() {
                 let gains = s.iter().copied().map(gain).collect::<Vec<_>>();
                 totals[i][0] += dcg(&gains) / denom;
                 totals[i][1] += s
@@ -122,6 +168,7 @@ fn main() {
         "recent",
         "popularity-unique-artist",
         "cold",
+        "seed-overlap",
     ]
     .iter()
     .zip(totals)
@@ -139,6 +186,9 @@ fn main() {
         );
     }
     println!("{runs} deterministic profiles; 2048 tracks.");
+    if shifted {
+        return;
+    }
     assert!(totals[0][0] > totals[3][0] && totals[0][0] > totals[4][0]);
     assert!(totals[0][0] > totals[1][0] && totals[0][0] > totals[2][0]);
     assert!(totals[0][1] > totals[1][1] && totals[0][1] > totals[2][1]);
