@@ -66,6 +66,7 @@ fun WrappedHomeCard(
     onClick: () -> Unit,
     onDismissed: (message: String) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
     var dismissed by remember { mutableStateOf(false) }
@@ -85,7 +86,17 @@ fun WrappedHomeCard(
             onDismissed(message)
         },
     ) {
-        WrappedHomeCardContent(today.year.toString(), onClick)
+        if (compact) {
+            Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(Res.string.wrapped_home_title, today.year.toString()), Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Icon(MetrolistIcons.AutoMirrored.Filled.ArrowForward, null)
+                }
+            }
+        } else WrappedHomeCardContent(today.year.toString(), onClick)
     }
 }
 

@@ -2,6 +2,8 @@
 
 package com.metrolist.shared.ui.screens
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.metrolist.shared.ui.components.LocalEditorialHome
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -221,6 +223,8 @@ fun HomeContent(
     header: (LazyListScope.(horizontalShelves: Boolean) -> Unit)? = null,
     shelfCache: HomeShelfCache? = null,
     onPlaySongs: ((List<SongItem>) -> Unit)? = null,
+    editorialHome: Boolean = false,
+    afterFirstShelf: (LazyListScope.() -> Unit)? = null,
 ) {
     val activeSongId =
         remember(currentSongId) {
@@ -234,6 +238,7 @@ fun HomeContent(
         val effectiveShelves =
             shelves ?: (shelfCache ?: localShelfCache).build(uiState, text, maxWidth)
 
+        CompositionLocalProvider(LocalEditorialHome provides editorialHome) {
         DragScrollableColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().nestedScroll(paginationScrollConnection).desktopArrowScroll(listState),
@@ -242,8 +247,18 @@ fun HomeContent(
         ) {
             header?.invoke(this, horizontalShelves)
 
+            if (editorialHome && !uiState.showLoadingPlaceholder) {
+                val covers = homeEditionCovers(effectiveShelves, isItemEnabled)
+                if (covers.isNotEmpty()) item(key = "kakalist_home_spotlight", contentType = "home_spotlight") {
+                    KakalistHomeCoverRail(covers, onClick = { cover ->
+                        (if (cover.speedDial) onSpeedDialItemClick ?: onItemClick else onItemClick)(cover.item)
+                    }, onLongClick = onItemLongClick)
+                }
+            }
+
             renderHomeShelves(
                 shelves = effectiveShelves,
+                afterFirstShelf = afterFirstShelf,
                 shuffleLabel = text.shuffle,
                 onItemClick = onItemClick,
                 onVideoItemClick = onVideoItemClick,
@@ -285,6 +300,7 @@ fun HomeContent(
             }
         }
 
+        }
         HomeRevalidationIndicator(
             visible = uiState.isRevalidating,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = contentPadding.calculateTopPadding()),
@@ -419,8 +435,10 @@ fun LazyListScope.renderHomeShelves(
     speedDialSurpriseAtEndOfFirstPage: Boolean = false,
     isWide: Boolean = false,
     onPlaySongs: ((List<SongItem>) -> Unit)? = null,
+    afterFirstShelf: (LazyListScope.() -> Unit)? = null,
 ) {
-    shelves.forEach { shelf ->
+    shelves.forEachIndexed { index, shelf ->
+        if (index == 1) afterFirstShelf?.invoke(this)
         shelf.chipTitle?.let { title ->
             item(key = "${shelf.key}_chip_header", contentType = "home_chip_header") {
                 Box(
@@ -505,7 +523,7 @@ fun LazyListScope.renderHomeShelves(
                     }
                 }
             }
-            return@forEach
+            return@forEachIndexed
         }
         item(key = shelf.key, contentType = shelf.style) {
             Box(
@@ -551,6 +569,7 @@ fun LazyListScope.renderHomeShelves(
             }
         }
     }
+    if (shelves.size < 2) afterFirstShelf?.invoke(this)
 }
 
 @Composable

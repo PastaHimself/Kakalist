@@ -20,6 +20,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +71,9 @@ fun GenreCard(
     }
 }
 
+/** Opt-in from Android phone Home only; all other section titles retain their own styling. */
+internal val LocalEditorialHome = staticCompositionLocalOf { false }
+
 @Composable
 fun SectionTitle(
     title: String,
@@ -85,7 +91,8 @@ fun SectionTitle(
     onShuffleClick: (() -> Unit)? = null,
     isWide: Boolean = false,
 ) {
-    val titleStyle = if (isWide) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.headlineSmallEmphasized
+    val editorial = LocalEditorialHome.current
+    val titleStyle = if (editorial) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold) else if (isWide) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.headlineSmallEmphasized
     val rowHeight = if (isWide || label != null) 60.dp else 50.dp
 
     Row(
@@ -135,10 +142,11 @@ fun SectionTitle(
 
             Text(
                 text = title,
+                modifier = if (editorial) Modifier.semantics { heading() } else Modifier,
                 style = titleStyle,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (editorial) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
             )
         }
 
@@ -185,6 +193,14 @@ private fun SectionActionButton(
     onClick: (() -> Unit)? = null,
     isWide: Boolean = false,
 ) {
+    if (LocalEditorialHome.current) {
+        val target = Modifier.size(48.dp)
+        Box(if (onClick == null) target else target.clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+        }
+        return
+    }
     val boxSize = if (isWide) 56.dp else 48.dp
     val surfaceSize = Modifier.size(40.dp, 32.dp)
     val iconSize = 20.dp

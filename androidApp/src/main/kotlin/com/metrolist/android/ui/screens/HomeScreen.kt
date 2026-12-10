@@ -7,6 +7,7 @@
 
 package com.metrolist.android.ui.screens
 
+import com.metrolist.shared.ui.screens.KakalistHomeMasthead
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -289,7 +290,20 @@ fun HomeScreen(
                         startupPresentation?.homeLaidOut = true
                     }.focusGroup()
                     .focusRestorer(),
+            editorialHome = !isTv,
+            afterFirstShelf = if (isTv || uiState.showLoadingPlaceholder || isOffline && uiState.hasNoHomeContent() || !isOffline && uiState.error != null) null else ({
+                item(key = "wrapped_card") {
+                    WrappedHomeCard(
+                        onClick = onNavigateToWrapped,
+                        onDismissed = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+                        compact = true,
+                    )
+                }
+            }),
             header = { horizontalShelves ->
+                if (!isTv) item(key = "kakalist_home_masthead") {
+                    KakalistHomeMasthead(onLibrary = { onNavigateToLibrary(null) })
+                }
                 if (isTv) {
                     item(key = "tv_refresh") {
                         Button(
@@ -349,7 +363,7 @@ fun HomeScreen(
                                 modifier = Modifier.padding(top = 1.dp),
                             )
                         }
-                        item(key = "wrapped_card") {
+                        if (isTv) item(key = "wrapped_card") {
                             WrappedHomeCard(
                                 onClick = onNavigateToWrapped,
                                 onDismissed = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
