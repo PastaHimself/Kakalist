@@ -2,8 +2,6 @@
 
 package com.metrolist.shared.ui.screens
 
-import androidx.compose.runtime.CompositionLocalProvider
-import com.metrolist.shared.ui.components.LocalEditorialHome
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -48,6 +46,7 @@ import androidx.compose.material3.carousel.CarouselItemDrawInfo
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -108,6 +107,7 @@ import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.DesktopHorizontalScrollControls
 import com.metrolist.shared.ui.components.GenreCard
+import com.metrolist.shared.ui.components.LocalEditorialHome
 import com.metrolist.shared.ui.components.SectionTitle
 import com.metrolist.shared.ui.components.SpeedDialGrid
 import com.metrolist.shared.ui.components.VideoShelf
@@ -237,69 +237,73 @@ fun HomeContent(
         val horizontalShelves = prefersHorizontalShelves(maxWidth, maxHeight)
         val effectiveShelves =
             shelves ?: (shelfCache ?: localShelfCache).build(uiState, text, maxWidth)
+        val spotlightCovers =
+            if (editorialHome && !uiState.showLoadingPlaceholder) {
+                remember(effectiveShelves, isItemEnabled) { homeEditionCovers(effectiveShelves, isItemEnabled) }
+            } else {
+                emptyList()
+            }
 
         CompositionLocalProvider(LocalEditorialHome provides editorialHome) {
-        DragScrollableColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().nestedScroll(paginationScrollConnection).desktopArrowScroll(listState),
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 8.dp),
-        ) {
-            header?.invoke(this, horizontalShelves)
+            DragScrollableColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().nestedScroll(paginationScrollConnection).desktopArrowScroll(listState),
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 8.dp),
+            ) {
+                header?.invoke(this, horizontalShelves)
 
-            if (editorialHome && !uiState.showLoadingPlaceholder) {
-                val covers = homeEditionCovers(effectiveShelves, isItemEnabled)
-                if (covers.isNotEmpty()) item(key = "kakalist_home_spotlight", contentType = "home_spotlight") {
-                    KakalistHomeCoverRail(covers, onClick = { cover ->
-                        (if (cover.speedDial) onSpeedDialItemClick ?: onItemClick else onItemClick)(cover.item)
-                    }, onLongClick = onItemLongClick)
+                if (spotlightCovers.isNotEmpty()) {
+                    item(key = "kakalist_home_spotlight", contentType = "home_spotlight") {
+                        KakalistHomeCoverRail(spotlightCovers, onClick = { cover ->
+                            (if (cover.speedDial) onSpeedDialItemClick ?: onItemClick else onItemClick)(cover.item)
+                        }, onLongClick = onItemLongClick)
+                    }
                 }
-            }
 
-            renderHomeShelves(
-                shelves = effectiveShelves,
-                afterFirstShelf = afterFirstShelf,
-                shuffleLabel = text.shuffle,
-                onItemClick = onItemClick,
-                onVideoItemClick = onVideoItemClick,
-                onSpeedDialItemClick = onSpeedDialItemClick,
-                onItemLongClick = onItemLongClick,
-                onShuffleSongs = onShuffleSongs,
-                onPlaySongs = onPlaySongs,
-                onLibraryClick = onLibraryClick,
-                onLocalShelfClick = onLocalShelfClick,
-                onSpeedDialItemLongClick = onSpeedDialItemLongClick,
-                onSpeedDialItemSecondaryClick = onSpeedDialItemSecondaryClick,
-                onArtistClick = onArtistClick,
-                onAlbumClick = onAlbumClick,
-                onPlayAlbum = onPlayAlbum,
-                currentSongId = activeSongId,
-                isPlaying = isPlaying,
-                isItemEnabled = isItemEnabled,
-                onShowSurpriseMenu = onShowSurpriseMenu,
-                onShowSurpriseSecondaryMenu = onShowSurpriseSecondaryMenu,
-                isLandscape = horizontalShelves,
-                speedDialSurpriseAtEndOfFirstPage = speedDialSurpriseAtEndOfFirstPage,
-                isWide = isWide,
-            )
+                renderHomeShelves(
+                    shelves = effectiveShelves,
+                    afterFirstShelf = afterFirstShelf,
+                    shuffleLabel = text.shuffle,
+                    onItemClick = onItemClick,
+                    onVideoItemClick = onVideoItemClick,
+                    onSpeedDialItemClick = onSpeedDialItemClick,
+                    onItemLongClick = onItemLongClick,
+                    onShuffleSongs = onShuffleSongs,
+                    onPlaySongs = onPlaySongs,
+                    onLibraryClick = onLibraryClick,
+                    onLocalShelfClick = onLocalShelfClick,
+                    onSpeedDialItemLongClick = onSpeedDialItemLongClick,
+                    onSpeedDialItemSecondaryClick = onSpeedDialItemSecondaryClick,
+                    onArtistClick = onArtistClick,
+                    onAlbumClick = onAlbumClick,
+                    onPlayAlbum = onPlayAlbum,
+                    currentSongId = activeSongId,
+                    isPlaying = isPlaying,
+                    isItemEnabled = isItemEnabled,
+                    onShowSurpriseMenu = onShowSurpriseMenu,
+                    onShowSurpriseSecondaryMenu = onShowSurpriseSecondaryMenu,
+                    isLandscape = horizontalShelves,
+                    speedDialSurpriseAtEndOfFirstPage = speedDialSurpriseAtEndOfFirstPage,
+                    isWide = isWide,
+                )
 
-            if (uiState.isContentLoading || uiState.isLoadingMore) {
-                item(key = "home_content_loading") {
-                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        ContainedLoadingIndicator(Modifier.semantics { contentDescription = text.loading })
+                if (uiState.isContentLoading || uiState.isLoadingMore) {
+                    item(key = "home_content_loading") {
+                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            ContainedLoadingIndicator(Modifier.semantics { contentDescription = text.loading })
+                        }
+                    }
+                }
+
+                if (!uiState.isLoading && uiState.error == null && uiState.loadMoreError && onLoadMore != null) {
+                    item(key = "home_load_more_retry") {
+                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            TextButton(onClick = onLoadMore, shapes = ButtonDefaults.shapes()) { Text(text.tryAgain) }
+                        }
                     }
                 }
             }
-
-            if (!uiState.isLoading && uiState.error == null && uiState.loadMoreError && onLoadMore != null) {
-                item(key = "home_load_more_retry") {
-                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        TextButton(onClick = onLoadMore, shapes = ButtonDefaults.shapes()) { Text(text.tryAgain) }
-                    }
-                }
-            }
-        }
-
         }
         HomeRevalidationIndicator(
             visible = uiState.isRevalidating,
@@ -318,6 +322,12 @@ private fun rememberHomePagination(
     val currentState by rememberUpdatedState(uiState)
     val loadMore by rememberUpdatedState(onLoadMore)
     var scrollRevision by remember(listState) { mutableLongStateOf(0L) }
+    val nearEnd by remember(listState) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            layout.visibleItemsInfo.lastOrNull()?.let { it.index >= layout.totalItemsCount - 3 } == true
+        }
+    }
     val connection =
         remember(listState) {
             object : NestedScrollConnection {
@@ -347,13 +357,10 @@ private fun rememberHomePagination(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val trigger = HomePaginationTrigger()
             snapshotFlow {
-                val layout = listState.layoutInfo
-                val nearEnd =
-                    layout.visibleItemsInfo
-                        .lastOrNull()
-                        ?.index
-                        ?.let { it >= layout.totalItemsCount - 3 } == true
-                Triple(currentState, nearEnd, scrollRevision)
+                val state = currentState
+                val atEnd = nearEnd
+                // While a page loads, remember scroll input even if it moves away from the edge.
+                Triple(state, atEnd, if (atEnd || state.isLoadingMore) scrollRevision else 0L)
             }.collect { (state, nearEnd, revision) ->
                 if (trigger.shouldLoad(state, nearEnd, revision)) loadMore?.invoke()
             }
@@ -393,6 +400,11 @@ private fun HomeShelfTransition(
     shelf: HomeShelf,
     content: @Composable (HomeShelf) -> Unit,
 ) {
+    if (LocalEditorialHome.current) {
+        // Updating a shelf in place avoids laying out two artwork rows when a page arrives.
+        content(shelf)
+        return
+    }
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val sizeSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
