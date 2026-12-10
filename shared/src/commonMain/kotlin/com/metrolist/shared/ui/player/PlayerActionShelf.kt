@@ -11,10 +11,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.ui.components.LocalPlayerAdaptiveBackdrop
+import com.metrolist.shared.ui.components.LocalPlayerControlBlendMode
 import com.metrolist.shared.ui.components.PlayerControlColors
 import com.metrolist.shared.ui.design.expressive.components.MiniPlayerFinish
 import com.metrolist.shared.ui.design.expressive.components.dayGlass
@@ -45,11 +47,15 @@ internal fun PlayerActionShelf(finish: MiniPlayerFinish, content: @Composable (M
     val colors = remember(scheme, ink) {
         scheme.copy(
             surface = ink.face, onSurface = ink.text, onSurfaceVariant = ink.secondary,
-            primary = ink.action, onPrimary = ink.onAction,
+            primary = ink.action, onPrimary = ink.onAction, secondary = ink.action, onSecondary = ink.onAction,
             secondaryContainer = ink.sideButton, onSecondaryContainer = ink.text,
         )
     }
-    PlayerControlColors(LocalPlayerAdaptiveBackdrop provides false, darkBackdrop = dark, colorScheme = colors) {
+    PlayerControlColors(
+        LocalPlayerAdaptiveBackdrop provides false,
+        LocalPlayerControlBlendMode provides BlendMode.SrcOver,
+        darkBackdrop = dark, colorScheme = colors,
+    ) {
         content(paint.border(1.dp, ink.rim, shape).padding(horizontal = 8.dp))
     }
 }
