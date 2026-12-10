@@ -1836,6 +1836,7 @@
 
     <!-- Settings: Updates -->
     <!-- Translators: Heading for updates in the update settings. -->
+    <string name="fork_updates_unavailable">In-app updates are unavailable for this build.</string>
     <string name="updates_title">App update</string>
     <!-- Translators: Option or section label for check in the update settings. -->
     <string name="updates_check">Check for updates</string>

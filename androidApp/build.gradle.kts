@@ -285,7 +285,7 @@ android {
         buildConfigField("Long", "DISCORD_APP_ID", "1447278780795064401L")
         buildConfigField("Boolean", "RUST_PLAYLIST_JNI", rustPlaylistOptIn.toString())
         buildConfigField("Boolean", "RUST_QUEUE_JNI", rustQueueOptIn.toString())
-        buildConfigField("Boolean", "UPDATER_ENABLED", "true")
+        buildConfigField("Boolean", "UPDATER_ENABLED", "false")
         buildConfigField("String", "BUNDLED_LANGUAGE_TAGS", "\"${bundledLanguageTags.joinToString(",")}\"")
     }
 

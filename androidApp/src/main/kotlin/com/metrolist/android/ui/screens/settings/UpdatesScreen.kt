@@ -100,6 +100,7 @@ import com.metrolist.shared.generated.resources.crash_updates_release_unavailabl
 import com.metrolist.shared.generated.resources.crash_updates_retry
 import com.metrolist.shared.generated.resources.crash_updates_size
 import com.metrolist.shared.generated.resources.crash_updates_version
+import com.metrolist.shared.generated.resources.fork_updates_unavailable
 import com.metrolist.shared.generated.resources.general
 import com.metrolist.shared.generated.resources.settings_notification_access_summary
 import com.metrolist.shared.generated.resources.settings_release_overview
@@ -176,10 +177,21 @@ import java.util.Date
 import com.metrolist.shared.settings.Settings as AppSettings
 
 @Composable
+private fun UnavailableUpdatesScreen(onNavigateBack: () -> Unit) {
+    SettingsSubScreen(title = stringResource(Res.string.updates_title), onNavigateBack = onNavigateBack) {
+        Text(stringResource(Res.string.fork_updates_unavailable), modifier = Modifier.padding(16.dp))
+    }
+}
+
+@Composable
 fun UpdatesScreen(
     onNavigateBack: () -> Unit,
     onOpenDetails: () -> Unit,
 ) {
+    if (!AppUpdateManager.enabled) {
+        UnavailableUpdatesScreen(onNavigateBack)
+        return
+    }
     val context = LocalContext.current
     val state by AppUpdateManager.state.collectAsState()
     val releases by AppUpdateManager.releases.collectAsState()
@@ -458,6 +470,10 @@ fun UpdateDetailsScreen(
     onNavigateBack: () -> Unit,
     crashRecovery: Boolean = false,
 ) {
+    if (!AppUpdateManager.enabled) {
+        UnavailableUpdatesScreen(onNavigateBack)
+        return
+    }
     val fileSizeFormatter =
         if (crashRecovery) {
             val units =

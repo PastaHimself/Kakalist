@@ -38,6 +38,7 @@ import com.metrolist.shared.generated.resources.action_download
 import com.metrolist.shared.generated.resources.cancel
 import com.metrolist.shared.generated.resources.close
 import com.metrolist.shared.generated.resources.downloading_percent
+import com.metrolist.shared.generated.resources.fork_updates_unavailable
 import com.metrolist.shared.generated.resources.general
 import com.metrolist.shared.generated.resources.percent_symbol
 import com.metrolist.shared.generated.resources.settings_check_releases_summary
@@ -78,6 +79,10 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun UpdatesSettingsScreen(colorScheme: ColorScheme) {
+    if (!DesktopUpdateManager.enabled) {
+        Text(stringResource(Res.string.fork_updates_unavailable), modifier = Modifier.padding(16.dp))
+        return
+    }
     val formatFileSize = rememberFileSizeFormatter()
     var expandedRelease by remember { mutableStateOf<GitHubDesktopRelease?>(null) }
     val progress by DesktopUpdateManager.downloadProgress.collectAsState()

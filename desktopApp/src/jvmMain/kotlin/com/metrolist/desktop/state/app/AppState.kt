@@ -58,6 +58,7 @@ object AppState {
 
     private val updateInitialization: Job =
         scope.launch {
+            if (!DesktopUpdateManager.enabled) return@launch
             applyReleases(DesktopUpdateManager.cachedReleases())
             if (Settings.shared.checkForUpdates &&
                 desktopUpdateCheckIsDue(Settings.shared.lastUpdateCheckAttemptTimestamp, System.currentTimeMillis())
@@ -69,6 +70,7 @@ object AppState {
     init {
         // Hourly keeps nightly users current while staying far below GitHub's unauthenticated rate limit.
         scope.launch {
+            if (!DesktopUpdateManager.enabled) return@launch
             while (true) {
                 delay(1.hours)
                 if (Settings.shared.checkForUpdates) checkForUpdates(notify = true)
@@ -85,6 +87,7 @@ object AppState {
     }
 
     fun setFollowNightlyUpdates(enabled: Boolean) {
+        if (!DesktopUpdateManager.enabled) return
         Settings.shared.updateChannel = if (enabled) UPDATE_CHANNEL_NIGHTLY else UPDATE_CHANNEL_STABLE
         if (!enabled && UiState.availableUpdate?.isNightly == true) {
             // The next check may fail or already be running; the old offer is no longer eligible.
@@ -96,6 +99,7 @@ object AppState {
     }
 
     fun checkForUpdates(notify: Boolean = false) {
+        if (!DesktopUpdateManager.enabled) return
         if (UiState.isCheckingForUpdates || UiState.isDownloadingUpdate || UiState.updateManagerStarted) return
         UiState.isCheckingForUpdates = true
         UiState.updateCheckFailed = false
@@ -197,6 +201,7 @@ object AppState {
     }
 
     fun installUpdate() {
+        if (!DesktopUpdateManager.enabled) return
         val release = UiState.availableUpdate ?: return
         if (UiState.isDownloadingUpdate || UiState.isCheckingForUpdates || UiState.updateManagerStarted) return
         UiState.isDownloadingUpdate = true
@@ -225,6 +230,7 @@ object AppState {
     }
 
     fun openUpdateRelease(release: GitHubDesktopRelease) {
+        if (!DesktopUpdateManager.enabled) return
         tryOpenUrl(release.url) { opened ->
             if (!opened) {
                 scope.launch {

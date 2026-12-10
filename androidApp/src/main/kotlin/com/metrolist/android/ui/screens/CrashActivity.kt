@@ -631,6 +631,7 @@ private class CrashViewModel(
 
 @Composable
 private fun CrashUpdateButton(onUpdate: () -> Unit) {
+    if (!AppUpdateManager.enabled) return
     val state by AppUpdateManager.state.collectAsState()
     val release =
         when (val value = state) {
