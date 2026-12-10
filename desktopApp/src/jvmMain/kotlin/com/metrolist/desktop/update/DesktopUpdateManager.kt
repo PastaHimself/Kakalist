@@ -10,6 +10,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.update_not_published_stable
 import com.metrolist.shared.network.sharedOkHttpClient
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.update.ForkUpdatePolicy
 import com.metrolist.shared.update.NIGHTLY_TAG
 import com.metrolist.shared.update.ReleaseVersion
 import com.metrolist.shared.update.checkNightly
@@ -39,12 +40,13 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 object DesktopUpdateManager {
-    private const val API_BASE = "https://api.github.com/repos/MetrolistGroup/Metrolist"
-    internal const val RELEASES_URL = "$API_BASE/releases?per_page=50"
+    val enabled: Boolean get() = ForkUpdatePolicy.enabled
+    private val apiBase: String get() = requireNotNull(ForkUpdatePolicy.source).apiBase
+    private val releasesUrl: String get() = "$apiBase/releases?per_page=50"
     private const val REGISTRY_PATH = "Software\\Metrolist\\Desktop"
     private const val MAX_MANAGER_BYTES = 128L * 1024 * 1024
 
-    private val client = sharedOkHttpClient
+    private val client by lazy { sharedOkHttpClient }
     private val json = Json { ignoreUnknownKeys = true }
     private val mutableDownloadProgress = MutableStateFlow<Int?>(null)
     val downloadProgress = mutableDownloadProgress.asStateFlow()
@@ -60,7 +62,8 @@ object DesktopUpdateManager {
     suspend fun checkForRecovery(): Result<RecoveryRelease?> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val releasesJson = getReleaseJson(RELEASES_URL)
+                if (!enabled) return@runCatching null
+                val releasesJson = getReleaseJson(releasesUrl)
                 // A crash offers the nightly even on the stable channel, since it may already carry the fix.
                 (findUpdate(releasesJson, BuildConfig.APP_VERSION) ?: newNightly(parseReleases(releasesJson), confirm = false))
                     ?.let {
@@ -76,8 +79,9 @@ object DesktopUpdateManager {
     suspend fun check(): Result<List<GitHubDesktopRelease>> =
         withContext(Dispatchers.IO) {
             runCatching {
+                if (!enabled) return@runCatching emptyList<GitHubDesktopRelease>()
                 Settings.shared.lastUpdateCheckAttemptTimestamp = System.currentTimeMillis()
-                val releases = parseReleases(getReleaseJson(RELEASES_URL))
+                val releases = parseReleases(getReleaseJson(releasesUrl))
                 currentCoroutineContext().ensureActive()
                 Settings.shared.cachedUpdateReleasesJson = json.encodeToString(releases)
                 Settings.shared.lastUpdateCheckTimestamp = System.currentTimeMillis()
@@ -88,6 +92,7 @@ object DesktopUpdateManager {
     suspend fun cachedReleases(): List<GitHubDesktopRelease> =
         withContext(Dispatchers.IO) {
             runCatching {
+                if (!enabled) return@runCatching emptyList<GitHubDesktopRelease>()
                 if (Settings.shared.updateCacheSource != "desktop-github-releases-metrolist-v1") {
                     Settings.shared.cachedUpdateReleasesJson = ""
                     Settings.shared.lastUpdateCheckTimestamp = 0L
@@ -131,7 +136,7 @@ object DesktopUpdateManager {
             .firstOrNull { (includePrereleases || !it.prerelease) && isNewerDesktopVersion(it.version, currentVersion) }
 
     suspend fun canInstall(release: GitHubDesktopRelease): Boolean =
-        withContext(Dispatchers.IO) { release.canInstall(installationRoot() != null) }
+        withContext(Dispatchers.IO) { enabled && release.canInstall(installationRoot() != null) }
 
     fun cancelDownload() {
         activeDownload?.cancel()
@@ -144,8 +149,9 @@ object DesktopUpdateManager {
         withContext(Dispatchers.IO) {
             mutableDownloadProgress.value = null
             runCatching {
+                check(enabled) { "No Kakalist update source is configured" }
                 val root = checkNotNull(installationRoot()) { "Metrolist installation was not found" }.root
-                val release = getRelease("$API_BASE/releases/tags/v$version")
+                val release = getRelease("$apiBase/releases/tags/v$version")
                 val errorMsg = getString(Res.string.update_not_published_stable)
                 check(release.tagName == "v$version" && release.canInstall(registeredInstallation = true)) { errorMsg }
                 val expectedName = "metrolist-installer-windows-x64-$version.exe"
@@ -313,7 +319,7 @@ data class GitHubDesktopRelease(
         get() = assets.singleOrNull { it.name == "metrolist-installer-windows-x64-$version.exe" }
     val url: String get() =
         nightlyAsset?.takeIf { isNightly }?.downloadUrl
-            ?: "https://github.com/MetrolistGroup/Metrolist/releases/tag/$tagName"
+            ?: "${requireNotNull(ForkUpdatePolicy.source).releasePages}/tag/$tagName"
 
     internal fun canInstall(registeredInstallation: Boolean): Boolean =
         registeredInstallation && !draft && !prerelease && ReleaseVersion.parse(version)?.prerelease?.isEmpty() == true

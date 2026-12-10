@@ -73,6 +73,7 @@ object AuthState {
                 )
             }
         AuthManager().saveCredentials(sanitizedCookie, visitorData, dataSyncId, identity, sanitizedAuthUser)
+        if(accountChanged && !System.getenv("KAKALIST_RUST_PROFILE_PLAYLIST_JNI").isNullOrBlank()) LibraryContentState.profileBoundary(signOut=false)
         profilePicUrl = identity.thumbnailUrl
         SongLikeState.refreshLikesFromRemoteAsync()
 
@@ -150,6 +151,7 @@ object AuthState {
         accountInfoGeneration++
         accountInfoJob?.cancel()
         accountInfoJob = null
+        if (!System.getenv("KAKALIST_RUST_PROFILE_PLAYLIST_JNI").isNullOrBlank()) LibraryContentState.profileBoundary(signOut=true)
         val cleanupFailure = withContext(Dispatchers.IO) { AuthManager().clearAllCredentials().exceptionOrNull() }
         profilePicUrl = null
         HomeState.homePageData = HomePageData()

@@ -425,6 +425,12 @@ class PlayerConnection(
         withTimeout(5_000L) { isConnected.first { it } }
     }
 
+    internal fun openRustOffline(manifest:String?,index:Int=0,done:(Boolean)->Unit) {
+        val service=musicService;if(service==null){ensureConnected();done(false);return}
+        if(manifest!=null && manifest.startsWith("snapshot:"))
+            service.rustOffline.launchSaved(manifest.removePrefix("snapshot:"),index,done)
+        else service.rustOffline.launch(manifest,index,done)
+    }
     fun ensureConnected() {
         if (bindingRequested) return
         bindingRequested = true

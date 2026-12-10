@@ -52,6 +52,8 @@ Verify typing after submitted results, rapid edits, deletion to one character, c
 
 Home projects API renderers through shared models. Preserve shelf order, header endpoints, subtitles, durations and continuation ownership. Card shelves retain parent collections and child tracks through existing cards. Rich preview layouts need matching response data before implementation.
 
+Home filters the emitted feed off the UI thread. Android handset shelves update in place as continuation items arrive, avoiding overlapping layouts for the old and new artwork rows. The scroll observer evaluates pagination near the end of the list and tracks input during a page request.
+
 Home shelf pages use two columns for collections and artists, full-width 16:9 cards for video shelves, and rows for songs or mixed content. They retain the shelf items while loading its continuation or browse endpoint. Android and the shared mobile host retain page loaders with their navigation entries; paging failures keep the cursor for retry. Page identity includes the feed endpoint, chip parameters and shelf identity. Shelf More endpoints take precedence over header links. Artist header links never replace shelf contents with an artist page; a filtered shelf without its own endpoint parameters or cursor shows its existing items.
 
 Quick picks reuses a source shelf's browse endpoint and continuation only when that shelf contains every displayed pick. Local recommendations that only overlap an API shelf keep their existing songs when expanded. Without an endpoint or continuation, the page ends without a network request. Songs present in the "Heard in Shorts" shelf are always excluded from Quick picks while remaining in the "Heard in Shorts" shelf when it is visible.
@@ -111,6 +113,8 @@ Providers advertise capabilities. Do not substitute a generic sidecar token for 
 A CDN 403 for an explicitly untokenized `_nopo` profile excludes that profile without discarding unrelated cached attestation. Tokenized or unidentified profiles invalidate attestation. Retain provider cooldowns, bounded mint deadlines and account/visitor validation.
 
 After a web-token rejection, audio requests try tokenless VISIONOS first. A failed probe continues through the normal clients. Video and YouTube canvas requests keep their video requirement and skip this audio-only preference.
+
+Automatic audio resolution starts the SABR-first path when direct-first resolution returns no stream, reports a recoverable failure, or is still pending after five seconds. Either path can supply the stream within the shared deadline. A client-specific unavailable result cannot overwrite a more informative failure from the other path.
 
 Android and desktop playback allow InnerTubeX's progressive transport, which iOS, downloads and canvas requests do not. `IOS_PRODUCER` needs no PO token, but YouTube only returns muxed 360p itag 18 for it, so selection tries it after every other healthy client. `PlaybackResource.isMuxedProgressive` keeps those files out of the persistent song caches, so a later play resolves a full-quality stream again.
 

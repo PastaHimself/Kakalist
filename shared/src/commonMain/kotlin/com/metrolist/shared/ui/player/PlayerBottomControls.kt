@@ -7,6 +7,7 @@
 
 package com.metrolist.shared.ui.player
 
+import com.metrolist.shared.ui.design.expressive.components.MiniPlayerFinish
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -116,6 +117,7 @@ internal fun PlayerBottomControls(
     controlHeight: Dp = QueuePeekHeight,
     touchTarget: Dp = 40.dp,
     showQueueHandle: Boolean = true,
+    shelfFinish: MiniPlayerFinish = MiniPlayerFinish.STANDARD,
 ) {
     val hapticManager = rememberMetrolistHaptics()
     val playerConnection = LocalPlayerSession.current
@@ -143,7 +145,7 @@ internal fun PlayerBottomControls(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (showQueueHandle) {
-            Spacer(modifier = Modifier.height(8.dp))
+            if (shelfFinish == MiniPlayerFinish.STANDARD) Spacer(modifier = Modifier.height(8.dp))
             if (LocalIsTv.current) {
                 Box(
                     modifier =
@@ -158,163 +160,161 @@ internal fun PlayerBottomControls(
                 Spacer(modifier = Modifier.height(if (compactHandleSpace) 8.dp else 16.dp))
             }
         }
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (onCollapse != null) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween,
-        ) {
-            if (onCollapse != null) {
-                FilledTonalIconButton(
-                    onClick = {
-                        hapticManager.perform(HapticEvent.PRESS)
-                        onCollapse()
-                    },
-                    shapes = IconButtonDefaults.shapes(shape = CircleShape),
-                    modifier =
-                        Modifier
-                            .size(touchTarget)
-                            .focusedPlayerBorder(CircleShape)
-                            .playerControlBlend(),
-                    colors =
-                        IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = playerInactiveControlContainerColor(),
-                            contentColor = playerControlContentColor(),
-                        ),
-                ) {
-                    Icon(
-                        MetrolistIcons.Outlined.KeyboardArrowDown,
-                        contentDescription = stringResource(Res.string.collapse),
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            // With a leading collapse button the group sits centered between the two side buttons.
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = if (onCollapse != null) Alignment.Center else Alignment.CenterStart,
-            ) {
-                PlayerConnectedButtonGroup(
-                    onQueueClick = onOpenQueue,
-                    onLyricsClick = {
-                        Logger.d("Haptics", "Trigger PlayerScreen lyrics button click")
-                        hapticManager.toggle(!isLyricsVisible)
-                        onIsLyricsVisibleChange(!isLyricsVisible)
-                    },
-                    isLyricsActive = isLyricsVisible,
-                    isQueueActive = false,
-                    compact = false,
-                    volume = volume,
-                    onVolumeChange = { newVolume -> playerConnection?.setVolume(newVolume) },
-                    onShuffleClick =
-                        onToggleShuffle?.takeUnless { isListenTogetherGuest }?.let { toggleShuffle ->
-                            {
-                                Logger.d("Haptics", "Trigger PlayerScreen shuffle button click")
-                                hapticManager.toggle(!isShuffleOn)
-                                toggleShuffle()
-                            }
-                        },
-                    isShuffled = isShuffleOn,
-                    onRepeatClick =
-                        if (!isListenTogetherGuest) {
-                            {
-                                Logger.d("Haptics", "Trigger PlayerScreen repeat button click")
-                                hapticManager.perform(HapticEvent.PRESS)
-                                onToggleRepeat()
-                            }
-                        } else {
-                            null
-                        },
-                    repeatMode =
-                        when (repeatMode) {
-                            1 -> RepeatMode.ONE
-                            2 -> RepeatMode.ALL
-                            else -> RepeatMode.OFF
-                        },
-                    onSleepTimerClick =
-                        if (showSleepTimerButton && !isListenTogetherGuest) {
-                            {
-                                hapticManager.perform(HapticEvent.PRESS)
-                                onShowSleepTimer()
-                            }
-                        } else {
-                            null
-                        },
-                    isSleepTimerActive = sleepTimerState.isActive,
-                    sleepTimerDisplay =
-                        sleepTimerState.remainingMs
-                            ?.takeIf { sleepTimerState.isActive }
-                            ?.let(::formatSleepTimerRemaining),
-                    sleepTimerContentDescription = sleepTimerContentDescription(sleepTimerState),
-                    onDeviceConnectClick = onDeviceConnectClick,
-                    isDeviceConnectActive = isDeviceConnectActive,
-                    onCastClick = onCastClick,
-                    isCasting = isCasting,
-                    onVideoClick = onVideoClick,
-                    isVideoActive = isVideoActive,
-                    isVideoEnabled = isVideoEnabled,
-                    touchTarget = touchTarget,
-                )
-            }
-
+        PlayerActionShelf(shelfFinish) { shelfModifier ->
             Row(
+                modifier = shelfModifier,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = if (onCollapse != null) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween,
             ) {
-                if (isListenTogetherGuest) {
-                    IconButton(
+                if (onCollapse != null) {
+                    FilledTonalIconButton(
                         onClick = {
                             hapticManager.perform(HapticEvent.PRESS)
-                            if (volume > 0.01f) {
-                                playerConnection?.setVolume(0f)
-                            } else {
-                                playerConnection?.setVolume(lastAudibleVolume.coerceAtLeast(0.25f))
-                            }
+                            onCollapse()
                         },
-                        modifier = Modifier.size(touchTarget),
-                        shapes = IconButtonDefaults.shapes(),
+                        shapes = IconButtonDefaults.shapes(shape = CircleShape),
+                        modifier =
+                            Modifier
+                                .size(touchTarget)
+                                .focusedPlayerBorder(CircleShape)
+                                .playerControlBlend(),
+                        colors =
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = playerInactiveControlContainerColor(),
+                                contentColor = playerControlContentColor(),
+                            ),
                     ) {
                         Icon(
-                            imageVector =
-                                if (volume > 0.01f) {
-                                    MetrolistIcons.AutoMirrored.Filled.VolumeUp
-                                } else {
-                                    MetrolistIcons.AutoMirrored.Filled.VolumeOff
-                                },
-                            contentDescription = stringResource(if (volume > 0.01f) Res.string.mute else Res.string.unmute),
-                            modifier = Modifier.size(22.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            MetrolistIcons.Outlined.KeyboardArrowDown,
+                            contentDescription = stringResource(Res.string.collapse),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                 }
 
-                FilledTonalIconButton(
-                    onClick = {
-                        hapticManager.perform(HapticEvent.PRESS)
-                        onShowPlayerMenu()
-                    },
-                    shapes = IconButtonDefaults.shapes(shape = CircleShape),
-                    modifier =
-                        Modifier
-                            .size(touchTarget)
-                            .focusedPlayerBorder(CircleShape)
-                            .navigationPopupSource()
-                            .playerControlBlend(),
-                    colors =
-                        IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = playerInactiveControlContainerColor(),
-                            contentColor = playerControlContentColor(),
-                        ),
+                // With a leading collapse button the group sits centered between the two side buttons.
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = if (onCollapse != null) Alignment.Center else Alignment.CenterStart,
                 ) {
-                    Icon(
-                        MetrolistIcons.Default.MoreVert,
-                        contentDescription = stringResource(Res.string.more_options),
-                        modifier = Modifier.size(24.dp),
+                    PlayerConnectedButtonGroup(
+                        onQueueClick = onOpenQueue,
+                        onLyricsClick = {
+                            Logger.d("Haptics", "Trigger PlayerScreen lyrics button click")
+                            hapticManager.toggle(!isLyricsVisible)
+                            onIsLyricsVisibleChange(!isLyricsVisible)
+                        },
+                        isLyricsActive = isLyricsVisible,
+                        isQueueActive = false,
+                        compact = false,
+                        volume = volume,
+                        onVolumeChange = { newVolume -> playerConnection?.setVolume(newVolume) },
+                        onShuffleClick =
+                            onToggleShuffle?.takeUnless { isListenTogetherGuest }?.let { toggleShuffle ->
+                                {
+                                    Logger.d("Haptics", "Trigger PlayerScreen shuffle button click")
+                                    hapticManager.toggle(!isShuffleOn)
+                                    toggleShuffle()
+                                }
+                            },
+                        isShuffled = isShuffleOn,
+                        onRepeatClick =
+                            if (!isListenTogetherGuest) {
+                                {
+                                    Logger.d("Haptics", "Trigger PlayerScreen repeat button click")
+                                    hapticManager.perform(HapticEvent.PRESS)
+                                    onToggleRepeat()
+                                }
+                            } else {
+                                null
+                            },
+                        repeatMode =
+                            when (repeatMode) {
+                                1 -> RepeatMode.ONE
+                                2 -> RepeatMode.ALL
+                                else -> RepeatMode.OFF
+                            },
+                        onSleepTimerClick =
+                            if (showSleepTimerButton && !isListenTogetherGuest) {
+                                {
+                                    hapticManager.perform(HapticEvent.PRESS)
+                                    onShowSleepTimer()
+                                }
+                            } else {
+                                null
+                            },
+                        isSleepTimerActive = sleepTimerState.isActive,
+                        sleepTimerDisplay =
+                            sleepTimerState.remainingMs
+                                ?.takeIf { sleepTimerState.isActive }
+                                ?.let(::formatSleepTimerRemaining),
+                        sleepTimerContentDescription = sleepTimerContentDescription(sleepTimerState),
+                        onDeviceConnectClick = onDeviceConnectClick,
+                        isDeviceConnectActive = isDeviceConnectActive,
+                        onCastClick = onCastClick,
+                        isCasting = isCasting,
+                        onVideoClick = onVideoClick,
+                        isVideoActive = isVideoActive,
+                        isVideoEnabled = isVideoEnabled,
+                        touchTarget = touchTarget,
                     )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (isListenTogetherGuest) {
+                        IconButton(
+                            onClick = {
+                                hapticManager.perform(HapticEvent.PRESS)
+                                if (volume > 0.01f) {
+                                    playerConnection?.setVolume(0f)
+                                } else {
+                                    playerConnection?.setVolume(lastAudibleVolume.coerceAtLeast(0.25f))
+                                }
+                            },
+                            modifier = Modifier.size(touchTarget),
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                imageVector =
+                                    if (volume > 0.01f) {
+                                        MetrolistIcons.AutoMirrored.Filled.VolumeUp
+                                    } else {
+                                        MetrolistIcons.AutoMirrored.Filled.VolumeOff
+                                    },
+                                contentDescription = stringResource(if (volume > 0.01f) Res.string.mute else Res.string.unmute),
+                                modifier = Modifier.size(22.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = {
+                            hapticManager.perform(HapticEvent.PRESS)
+                            onShowPlayerMenu()
+                        },
+                        shapes = IconButtonDefaults.shapes(shape = CircleShape),
+                        modifier =
+                            Modifier
+                                .size(touchTarget)
+                                .focusedPlayerBorder(CircleShape)
+                                .navigationPopupSource()
+                                .playerControlBlend(),
+                        colors =
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = playerInactiveControlContainerColor(),
+                                contentColor = playerControlContentColor(),
+                            ),
+                    ) {
+                        Icon(
+                            MetrolistIcons.Default.MoreVert,
+                            contentDescription = stringResource(Res.string.more_options),
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
         }

@@ -694,6 +694,7 @@ internal class AndroidQueueCoordinator(
         seedSongId: String,
         allowRepeatMode: Boolean = isExplicitRadioQueue,
     ) {
+        if(seedSongId.startsWith(RustOfflineCopies.PREFIX))return
         if (isExplicitRadioQueue) pendingRadioBootstrapSeedId = seedSongId
         if (!PlaybackNetworkStateStore.current.connected) return
         if (!canBootstrapRecommendations()) return

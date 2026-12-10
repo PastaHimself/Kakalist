@@ -496,7 +496,7 @@ class HttpRangeInputStream(
                                 call.executeCancellable { response ->
                                     onResponseStatus(response.code)
                                     if (response.code != 200 && response.code != 206) {
-                                        throw HttpMediaStatusException(response.code, response.header("Retry-After"))
+                                        throw HttpMediaStatusException(response.code, response.header("Retry-After"), response.request.tag(NativePublicRangeResponse::class.java) != null)
                                     }
                                     val total: Long?
                                     val responseSize: Long
@@ -586,6 +586,7 @@ class HttpRangeInputStream(
                         nextDemandChunkSize = minOf(nextDemandChunkSize, demandChunkLimit)
                     }
                 }
+                if (e is HttpMediaStatusException && e.terminalNativeResponse) break
                 val isFatalClientError =
                     e is HttpMediaStatusException &&
                         e.playbackHttpStatusCode in 400..499 &&
@@ -696,9 +697,13 @@ internal fun transferSizedChunkLimit(
         .coerceIn(minOf(STARTUP_PROBE_CHUNK_SIZE, maxChunkSize).toDouble(), maxChunkSize.toDouble())
         .toInt()
 
+/** Local marker, not a server-supplied header. */
+internal object NativePublicRangeResponse
+
 internal class HttpMediaStatusException(
     override val playbackHttpStatusCode: Int,
     val retryAfter: String? = null,
+    val terminalNativeResponse: Boolean = false,
 ) : IOException("Direct media range returned HTTP $playbackHttpStatusCode"),
     PlaybackHttpStatusCarrier
 

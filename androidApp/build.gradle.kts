@@ -247,8 +247,20 @@ sentry {
     authToken.set(sentryAuthToken)
 }
 
+// Default off. Native binaries must come from an explicit project build, never an imported file or account.
+val rustPlaylistOptIn = providers.gradleProperty("kakalistRustPlaylistJni").orNull?.toBooleanStrict() ?: false
+val rustQueueOptIn = providers.gradleProperty("kakalistRustQueueJni").orNull?.toBooleanStrict() ?: false
+val rustPlaylistNativeDir = providers.gradleProperty("kakalistRustJniLibDir").orNull
+
 android {
     namespace = "com.metrolist.android"
+    if (rustPlaylistOptIn || rustQueueOptIn) {
+        val supplied = rustPlaylistNativeDir?.let(::file) ?: error("Set kakalistRustJniLibDir to the verified ABI output directory")
+        require(listOf("arm64-v8a", "x86_64").all { supplied.resolve("$it/libkakalist_playlist_jni.so").isFile }) {
+            "The opt-in Android build requires arm64-v8a and x86_64 Rust JNI libraries"
+        }
+        sourceSets.getByName("main").jniLibs.srcDir(supplied)
+    }
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
@@ -271,7 +283,9 @@ android {
         vectorDrawables.useSupportLibrary = true
 
         buildConfigField("Long", "DISCORD_APP_ID", "1447278780795064401L")
-        buildConfigField("Boolean", "UPDATER_ENABLED", "true")
+        buildConfigField("Boolean", "RUST_PLAYLIST_JNI", rustPlaylistOptIn.toString())
+        buildConfigField("Boolean", "RUST_QUEUE_JNI", rustQueueOptIn.toString())
+        buildConfigField("Boolean", "UPDATER_ENABLED", "false")
         buildConfigField("String", "BUNDLED_LANGUAGE_TAGS", "\"${bundledLanguageTags.joinToString(",")}\"")
     }
 
@@ -302,7 +316,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             ndk.debugSymbolLevel = "FULL"
-            manifestPlaceholders["appLabel"] = "Metrolist"
+            manifestPlaceholders["appLabel"] = "Kakalist"
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -325,7 +339,7 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "Metrolist KMP Debug"
+            manifestPlaceholders["appLabel"] = "Kakalist Debug"
         }
     }
 

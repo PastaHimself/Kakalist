@@ -83,6 +83,7 @@ import com.metrolist.shared.playlistimport.PlaylistImportFallbackTitles
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.playlistimport.UnifiedPlaylistImporter
+import com.metrolist.shared.playlistimport.prepareIosPlaylistFile
 import com.metrolist.shared.playlistimport.UniversalPlaylistParser
 import com.metrolist.shared.playlistimport.decodePlaylistText
 import com.metrolist.shared.state.GlobalYouTubeRepository
@@ -155,7 +156,7 @@ fun IosPlaylistImportSettings(
                     val data =
                         if (file != null) {
                             val data =
-                                UniversalPlaylistParser.prepareFile(
+                                prepareIosPlaylistFile(
                                     decodePlaylistText(file.bytes),
                                     file.name,
                                     file.name.substringBeforeLast('.', file.name).ifBlank { defaultImportedPlaylistTitle },

@@ -127,7 +127,9 @@ class ListenTogetherManager(
     private val reconnectDelayMillis: (attempt: Int) -> Long = ::defaultListenTogetherReconnectDelayMillis,
     private val roomRequestTimeoutMs: Long = ROOM_REQUEST_TIMEOUT_MS,
     private val codecDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    syncPolicy: RoomSyncPolicy? = null,
 ) {
+    private val syncDecisions = RoomSyncDecisions(syncPolicy)
     constructor(
         callerScope: CoroutineScope,
         httpClient: HttpClient,
@@ -2270,7 +2272,7 @@ class ListenTogetherManager(
         val published = lastQueueSnapshot
         val target =
             if (_role.value == ListenTogetherRoomRole.HOST && published != null && currentUpcomingTrackInfo() != published) {
-                reconcileHostQueue(published, currentUpcomingTrackInfo(), canonical)
+                syncDecisions.host(published, currentUpcomingTrackInfo(), canonical)
             } else {
                 canonical
             }
@@ -2319,7 +2321,7 @@ class ListenTogetherManager(
         val target = adjustedPosition(position, effectiveAtServerTime, playing)
         when (
             val correction =
-                driftCorrection(
+                syncDecisions.guest(
                     playback.currentPositionMs(),
                     target,
                     playing,

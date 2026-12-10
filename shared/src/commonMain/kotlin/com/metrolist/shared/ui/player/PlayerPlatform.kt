@@ -1,5 +1,6 @@
 package com.metrolist.shared.ui.player
 
+import com.metrolist.shared.ui.design.expressive.components.MiniPlayerFinish
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -25,6 +26,9 @@ data class PlayerArtworkCrossfade(
 interface PlayerPlatform {
     val supportsPictureInPicture: Boolean
     val supportsVideoPlayback: Boolean
+    /** Only Android phones opt into the Kakalist action shelf. */
+    val playerShelfFinish: MiniPlayerFinish
+        get() = MiniPlayerFinish.STANDARD
     val supportsCasting: Boolean
 
     fun canvasCacheKey(

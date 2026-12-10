@@ -223,7 +223,7 @@ fun rememberMetrolistSettingsRegistry(
     )
     customPage(
         SettingsPageId.ABOUT,
-        stringResource(Res.string.settings_about_title),
+        stringResource(Res.string.about),
         stringResource(Res.string.settings_about_overview),
         MetrolistIcons.Outlined.Info,
         SettingsTone.NEUTRAL,

@@ -49,7 +49,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -806,44 +805,46 @@ class DefaultStreamResolver(
                 emptySet()
             }
 
-        var lastSelectionFailure: StreamResolveException? = null
-
         suspend fun extract(
             exclusions: Set<String>,
             retryHints: ContentHints = extractHints,
-        ): ExtractedStream? =
+        ): Result<ExtractedStream?> =
             try {
-                extractor
-                    .extract(extractVideoId, retryHints, exclusions, audioQuality)
-                    .also { PlaybackClientStats.recordAttempts(it?.streamDiagnostics) }
+                val stream = extractor.extract(extractVideoId, retryHints, exclusions, audioQuality)
+                PlaybackClientStats.recordAttempts(stream?.streamDiagnostics)
+                Result.success(stream)
             } catch (error: StreamResolveException) {
                 PlaybackClientStats.recordAttempts(error.diagnostics)
-                if (error.reason == StreamResolveException.Reason.NETWORK) throw error
-                lastSelectionFailure = error
-                null
+                Result.failure(error)
             }
 
-        suspend fun extractPreferred(retryHints: ContentHints = extractHints): ExtractedStream? =
-            run {
-                extract(excludedClients + coolingClients + deferredProfiles, retryHints)
-                    ?: if (coolingClients.isNotEmpty()) {
-                        extract(
-                            excludedClients + deferredProfiles +
-                                PlaybackClientCatalog.manifests
-                                    .filterNot { it.id in coolingClients || it.client.clientName in coolingClients }
-                                    .flatMap { listOf("${it.id}__po", "${it.id}__nopo") },
-                            retryHints,
-                        )
-                    } else {
-                        null
-                    }
+        fun Result<ExtractedStream?>.streamOrThrowNetworkFailure(): ExtractedStream? {
+            val error = exceptionOrNull()
+            if (error != null && (error !is StreamResolveException || error.reason == StreamResolveException.Reason.NETWORK)) {
+                throw error
             }
+            return getOrNull()
+        }
 
-        suspend fun extractAutomaticAudio(): ExtractedStream? =
+        suspend fun extractPreferred(retryHints: ContentHints = extractHints): Result<ExtractedStream?> {
+            val preferred = extract(excludedClients + coolingClients + deferredProfiles, retryHints)
+            if (preferred.streamOrThrowNetworkFailure() != null || coolingClients.isEmpty()) return preferred
+            val cooled =
+                extract(
+                    excludedClients + deferredProfiles +
+                        PlaybackClientCatalog.manifests
+                            .filterNot { it.id in coolingClients || it.client.clientName in coolingClients }
+                            .flatMap { listOf("${it.id}__po", "${it.id}__nopo") },
+                    retryHints,
+                )
+            return if (cooled.isSuccess && cooled.getOrNull() == null) preferred else cooled
+        }
+
+        suspend fun extractAutomaticAudio(): Result<ExtractedStream?> =
             coroutineScope {
                 suspend fun attempt(retryHints: ContentHints): Result<ExtractedStream?> =
                     try {
-                        Result.success(extractPreferred(retryHints))
+                        extractPreferred(retryHints)
                     } catch (deferred: ExtractionDeferred) {
                         currentCoroutineContext().ensureActive()
                         Result.failure(deferred)
@@ -854,35 +855,67 @@ class DefaultStreamResolver(
                     }
 
                 val direct = async { attempt(extractHints) }
-                var sabr: Deferred<Result<ExtractedStream?>>? = null
-                try {
-                    withTimeoutOrNull(DIRECT_AUDIO_TIMEOUT_MS) { direct.await() }?.let { return@coroutineScope it.getOrThrow() }
-                    PlaybackEventLog.warn(
-                        PlaybackEventKind.RESOLVE,
-                        "Direct audio extraction is still pending; also trying SABR before the queue deadline.",
-                        videoId = videoId,
-                        details = mapOf("directWaitMs" to DIRECT_AUDIO_TIMEOUT_MS.toString()),
-                    )
-                    sabr = async { attempt(extractHints.copy(sabrFirst = true)) }
-                    val pending = mutableListOf(direct, sabr)
-                    var failure: Throwable? = null
-                    while (pending.isNotEmpty()) {
-                        val (completed, result) =
-                            select {
-                                pending.forEach { candidate -> candidate.onAwait { candidate to it } }
+                val early = withTimeoutOrNull(DIRECT_AUDIO_TIMEOUT_MS) { direct.await() }
+                if (early != null) {
+                    val trySabr =
+                        when (val error = early.exceptionOrNull()) {
+                            null -> {
+                                early.getOrNull() == null
                             }
-                        pending.remove(completed)
-                        result.getOrNull()?.let { return@coroutineScope it }
-                        result.exceptionOrNull()?.let { failure = it }
+
+                            is StreamResolveException -> {
+                                when (error.reason) {
+                                    StreamResolveException.Reason.UNAVAILABLE,
+                                    StreamResolveException.Reason.NO_PLAYABLE_STREAM,
+                                    StreamResolveException.Reason.NETWORK,
+                                    -> true
+
+                                    else -> false
+                                }
+                            }
+
+                            else -> {
+                                false
+                            }
+                        }
+                    if (!trySabr) return@coroutineScope early
+                }
+                PlaybackEventLog.warn(
+                    PlaybackEventKind.RESOLVE,
+                    "Direct audio extraction has no stream yet; trying SABR before the queue deadline.",
+                    videoId = videoId,
+                    details = if (early == null) mapOf("directWaitMs" to DIRECT_AUDIO_TIMEOUT_MS.toString()) else emptyMap(),
+                )
+                val sabr = async { attempt(extractHints.copy(sabrFirst = true)) }
+                try {
+                    val first =
+                        early ?: select {
+                            direct.onAwait { it }
+                            sabr.onAwait { it }
+                        }
+                    if (first.getOrNull() != null) return@coroutineScope first
+                    val directResult = direct.await()
+                    val sabrResult = sabr.await()
+                    val directError = directResult.exceptionOrNull()
+                    val sabrError = sabrResult.exceptionOrNull()
+                    when {
+                        directResult.getOrNull() != null -> directResult
+
+                        sabrResult.getOrNull() != null -> sabrResult
+
+                        sabrError is ExtractionDeferred || directError == null -> sabrResult
+
+                        directError is StreamResolveException && directError.reason == StreamResolveException.Reason.UNAVAILABLE &&
+                            sabrError is StreamResolveException && sabrError.reason != StreamResolveException.Reason.UNAVAILABLE
+                        -> sabrResult
+
+                        else -> directResult
                     }
-                    failure?.let { throw it }
-                    null
                 } finally {
                     direct.cancel()
-                    sabr?.cancel()
+                    sabr.cancel()
                 }
             }
-        var preferredTimedOut = deferredProfiles.isNotEmpty()
         // Prefer tokenless audio after rejected web tokens without bypassing video-capable clients.
         val tokenlessStream =
             if (WebPoTokenHealth.tokensRejected() && !extractHints.wantVideo && !isLive && !extractHints.sabrFirst &&
@@ -894,46 +927,45 @@ class DefaultStreamResolver(
                         extract(
                             excludedClients,
                             extractHints.copy(playbackClientOverrideId = WebPoTokenHealth.TOKENLESS_AUDIO_CLIENT, wantVideo = false),
-                        )
+                        ).getOrThrow()
                     }
                 } catch (error: StreamResolveException) {
                     YtLogger.w(TAG, "tokenless audio preference failed; trying the remaining clients")
                     null
-                }.also { if (it == null) lastSelectionFailure = null }
+                }
             } else {
                 null
             }
-        if (tokenlessStream != null) preferredTimedOut = false
-        val preferredStream =
-            tokenlessStream ?: if (deferredProfiles.isEmpty()) {
+        val preferred =
+            if (tokenlessStream != null) {
+                Result.success(tokenlessStream)
+            } else if (deferredProfiles.isEmpty()) {
                 extractPreferred()
             } else {
                 withTimeoutOrNull(PREFERRED_CLIENT_TIMEOUT_MS) {
-                    (
-                        if (!extractHints.wantVideo && !isLive && !extractHints.sabrFirst && extractHints.allowSabr &&
-                            extractHints.playbackClientOverrideId == null
-                        ) {
-                            extractAutomaticAudio()
-                        } else {
-                            extractPreferred()
-                        }
-                    ).also { preferredTimedOut = false }
+                    if (!extractHints.wantVideo && !isLive && !extractHints.sabrFirst && extractHints.allowSabr &&
+                        extractHints.playbackClientOverrideId == null
+                    ) {
+                        extractAutomaticAudio()
+                    } else {
+                        extractPreferred()
+                    }
                 }
             }
-        val preferredFailure = lastSelectionFailure
+        val preferredStream = preferred?.streamOrThrowNetworkFailure()
+        val deferred =
+            if (preferredStream == null && deferredProfiles.isNotEmpty()) {
+                extract(
+                    excludedClients +
+                        PlaybackClientCatalog.manifests
+                            .flatMap { listOf("${it.id}__po", "${it.id}__nopo") }
+                            .filterNot { it in deferredProfiles },
+                )
+            } else {
+                null
+            }
         val stream =
-            (
-                preferredStream ?: if (deferredProfiles.isNotEmpty()) {
-                    extract(
-                        excludedClients +
-                            PlaybackClientCatalog.manifests
-                                .flatMap { listOf("${it.id}__po", "${it.id}__nopo") }
-                                .filterNot { it in deferredProfiles },
-                    )
-                } else {
-                    null
-                }
-            )
+            (preferredStream ?: deferred?.streamOrThrowNetworkFailure())
                 ?: run {
                     val hlsResource =
                         resolveHlsStream(
@@ -965,7 +997,11 @@ class DefaultStreamResolver(
                         )
                         return hlsResource
                     }
-                    lastSelectionFailure?.afterPreferredClients(preferredFailure, preferredTimedOut)?.let { failure ->
+                    val preferredFailure = preferred?.exceptionOrNull() as? StreamResolveException
+                    val deferredFailure = deferred?.exceptionOrNull() as? StreamResolveException
+                    val failure =
+                        deferredFailure?.afterPreferredClients(preferredFailure, preferredTimedOut = preferred == null) ?: preferredFailure
+                    if (failure != null) {
                         if (failure.reason == StreamResolveException.Reason.UNAVAILABLE) {
                             clientHealthTracker.forgivePlayabilityFailuresSince(startTime)
                         }

@@ -202,13 +202,21 @@ fun SearchResultsList(
     }
 }
 
+/** The search click-to-play handoff. Album/artist/podcast navigation never enters the playback queue. */
+internal fun dispatchPlayableSearchItem(item: YTItem, songs: List<SongItem>, play: (SongItem, List<SongItem>?) -> Unit): Boolean {
+    return when (item) {
+        is SongItem -> { play(item, songs.ifEmpty { null }); true }
+        is EpisodeItem -> { play(item.toSongItem(), null); true }
+        else -> false
+    }
+}
+
 private fun openSearchItem(
     item: YTItem,
     songs: List<SongItem>,
 ) {
+    if (dispatchPlayableSearchItem(item, songs) { track, queue -> PlayerState.playTrack(track, queue) }) return
     when (item) {
-        is SongItem -> PlayerState.playTrack(item, songs.ifEmpty { null })
-        is EpisodeItem -> PlayerState.playTrack(item.toSongItem())
         is PodcastItem -> PodcastState.fetch(item.id)
         is AlbumItem -> PlaylistAlbumState.fetchAlbumData(item.id)
         is ArtistItem -> ArtistState.fetchArtistData(item)

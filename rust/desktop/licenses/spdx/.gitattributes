@@ -1,0 +1,2 @@
+# Exact upstream SPDX bytes including original whitespace, pinned by SHA256SUMS.
+*.txt -text -diff

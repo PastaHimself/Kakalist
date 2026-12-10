@@ -1,0 +1,58 @@
+[package]
+name = "kakalist-player"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+license = "GPL-3.0-only"
+description = "Kakalist native offline playlist core and command-line player"
+
+[lib]
+name = "kakalist_player"
+
+[[bin]]
+name = "kakalist"
+path = "src/main.rs"
+
+[features]
+default = []
+fixture-audio = ["native-http"]
+room-library = ["dep:rusqlite", "dep:serde_json", "dep:zip", "dep:serde"]
+native-http = ["dep:ureq", "dep:serde_json"]
+x11-ui = ["dep:x11rb", "dep:swash", "dep:serde_json"]
+
+[dependencies]
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "limits", "hooks", "serialize"], optional = true }
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"], optional = true }
+serde_json = { version = "=1.0.157", optional = true }
+sha2 = "0.10.9"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13.2", optional = true }
+swash = { version = "=0.2.10", default-features = false, features = ["std", "scale", "render"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+kakalist-windows-files = { path = "windows-files" }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["process","fs"] }
+
+[[bin]]
+name = "kakalist-ui"
+path = "src/ui.rs"
+required-features = ["x11-ui"]
+
+[[example]]
+name = "range_fixture"
+required-features = ["native-http"]
+
+[[example]]
+name = "search_pages_fixture"
+required-features = ["native-http"]
+
+[workspace]
+members = ["jni", "capi", "windows-files"]
+default-members = ["."]
+resolver = "2"

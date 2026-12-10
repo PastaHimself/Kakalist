@@ -1,0 +1,48 @@
+name: Rust iOS SDK cross-link
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rust-ios-apple-sdk.yml'
+      - 'rust/player/scripts/prefetch_foojay.py'
+      - 'rust/player/Cargo.*'
+      - 'rust/player/src/**'
+      - 'rust/player/capi/**'
+      - 'rust/player/scripts/build_apple_playlist.sh'
+      - 'shared/build.gradle.kts'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
+      - 'shared/src/iosMain/cinterop/rustPlaylist.def'
+      - 'shared/src/iosMain/kotlin/com/metrolist/shared/playlistimport/**'
+      - 'shared/src/rustPlaylistIos*/**'
+      - 'shared/src/iosMain/kotlin/com/metrolist/shared/ui/settings/IosPlaylistImportSettings.kt'
+permissions:
+  contents: read
+concurrency:
+  group: kakalist-apple-sdk-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  apple-sdk-cross-link:
+    runs-on: macos-26-intel
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Build real device and simulator static archives
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          rustup toolchain install 1.85.1 --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+          RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_apple_playlist.sh "$RUNNER_TEMP/kakalist-apple"
+          echo "ORG_GRADLE_PROJECT_kakalistRustIosLibDir=$RUNNER_TEMP/kakalist-apple" >> "$GITHUB_ENV"
+      - name: Link a real C consumer against both Apple SDKs
+        run: |
+          set -euo pipefail
+          for row in "iphoneos arm64-apple-ios17.0 iosArm64" "iphonesimulator arm64-apple-ios17.0-simulator iosSimulatorArm64"; do
+            read -r sdk target arch <<< "$row"
+            xcrun --sdk "$sdk" clang -Wall -Wextra -Werror -target "$target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" -Irust/player/capi/include rust/player/capi/tests/consumer.c "$RUNNER_TEMP/kakalist-apple/$arch/libkakalist_playlist_c.a" -liconv -lresolv -framework Security -framework CoreFoundation -o "$RUNNER_TEMP/consumer-$arch"
+            xcrun lipo "$RUNNER_TEMP/consumer-$arch" -verify_arch arm64
+            xcrun vtool -show-build "$RUNNER_TEMP/consumer-$arch"
+          done
+      # Kotlin/Native does not support macos-x86_64. The complete original app build,
+      # simulator launch and actual native tests remain required in rust-ios-playlist.yml on ARM.

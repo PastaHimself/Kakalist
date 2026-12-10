@@ -37,7 +37,6 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreProvider
 import coil3.imageLoader
-import com.metrolist.android.BuildConfig
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.R
 import com.metrolist.android.extensions.findActivity
@@ -88,6 +87,7 @@ import com.metrolist.shared.generated.resources.app_font_reset_description
 import com.metrolist.shared.generated.resources.app_language_system
 import com.metrolist.shared.generated.resources.calculating
 import com.metrolist.shared.generated.resources.device_language
+import com.metrolist.shared.generated.resources.fork_updates_unavailable
 import com.metrolist.shared.generated.resources.search_history_removal_failed
 import com.metrolist.shared.generated.resources.settings_storage_summary
 import com.metrolist.shared.generated.resources.settings_updates_available_description
@@ -355,8 +355,8 @@ fun SettingsScreen(
             add(SettingsPageId.BLOCKED_SONGS)
             add(SettingsPageId.STORAGE)
             add(SettingsPageId.BACKUP_RESTORE)
-            if (BuildConfig.UPDATER_ENABLED) {
-                add(SettingsPageId.UPDATES)
+            add(SettingsPageId.UPDATES)
+            if (AppUpdateManager.enabled) {
                 add(SettingsPageId.UPDATE_DETAILS)
             }
             add(SettingsPageId.ABOUT)
@@ -418,7 +418,9 @@ fun SettingsScreen(
                             )
                         },
                     updateSummary =
-                        if (
+                        if (!AppUpdateManager.enabled) {
+                            stringResource(Res.string.fork_updates_unavailable)
+                        } else if (
                             appUpdateState is AppUpdateState.Available ||
                             appUpdateState is AppUpdateState.Downloading ||
                             appUpdateState is AppUpdateState.Downloaded ||

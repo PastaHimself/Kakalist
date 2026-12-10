@@ -56,9 +56,28 @@ internal fun Map<String, List<YTItem>>.reorderPlaylistSong(
 internal fun Map<String, List<YTItem>>.reorderPlaylistSongs(
     reordered: List<SongItem>,
     moving: Set<SongItem>,
+    native: com.metrolist.shared.playlist.AccountPlaylistPolicy? = null,
 ): List<PlaylistSongReorder>? {
     var preview = this
-    return selectionReorderMoves(playlistSongs(), reordered, moving).map { (from, to) ->
+    val source = playlistSongs()
+    // Actual account IDs are never handed to native code. Decline ambiguous value-equal rows.
+    val planned = if (native != null && source.size == reordered.size && source.size <= 2048 &&
+        source.distinct().size == source.size) {
+        val index = source.withIndex().associate { it.value to it.index }
+        val order = reordered.map { index[it] ?: -1 }
+        val selected = moving.mapNotNull(index::get).toSet()
+        if (order.toSet().size != source.size || -1 in order || selected.size != moving.size) null else {
+            val candidate = native.moves(order.toIntArray(),selected.toIntArray())
+            val positions = source.indices.toMutableList()
+            val seen = mutableSetOf<Int>()
+            candidate?.takeIf { ops -> ops.size <= selected.size && ops.all { (from,to) ->
+                if (from !in positions.indices || to !in positions.indices || from==to ||
+                    positions[from] !in selected || !seen.add(positions[from])) false
+                else {positions.add(to,positions.removeAt(from));true}
+            } && positions == order }
+        }
+    } else null
+    return (planned ?: selectionReorderMoves(source, reordered, moving)).map { (from, to) ->
         val items = preview.playlistSongs()
         val move = preview.reorderPlaylistSong(items[from], items[to], afterTarget = from < to) ?: return null
         preview = move.sections

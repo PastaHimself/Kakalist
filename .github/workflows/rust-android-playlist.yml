@@ -1,0 +1,438 @@
+name: Rust Android playlist integration
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rust-android-playlist.yml'
+      - 'rust/player/**'
+      - 'androidApp/build.gradle.kts'
+      - 'androidApp/proguard-rules.pro'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/RustQueueNative.kt'
+      - 'androidApp/src/main/kotlin/com/metrolist/android/playback/**'
+      - 'androidApp/src/main/kotlin/com/metrolist/android/ui/screens/RustOfflineLibraryActions.kt'
+      - 'androidApp/src/main/kotlin/com/metrolist/android/ui/screens/LibraryScreen.kt'
+      - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playback/**'
+      - 'androidApp/src/main/kotlin/com/metrolist/android/playlistimport/**'
+      - 'androidApp/src/androidTest/kotlin/com/metrolist/android/playlistimport/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/**'
+permissions:
+  contents: read
+concurrency:
+  group: rust-android-playlist-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  android-apks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify pre-accepted SDK tooling and install pinned Android packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$ANDROID_HOME/licenses/android-sdk-license" || { echo "Android SDK terms must already be accepted on this runner"; exit 1; }
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" 'platforms;android-37.2' 'ndk;30.0.16248370' 'cmake;4.1.2' 'platform-tools' </dev/null
+          test -x "$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+      - name: Build JNI for both supported Android ABIs
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_android_jni.sh "$RUNNER_TEMP/kakalist-jni"
+      - name: Verify the exact official Gradle toolchain plugin before Android build
+        run: |
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker --with-android-marker
+          echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
+      - name: Build unsigned-for-release debug application and test APK
+        run: |
+          set -euo pipefail
+          ./gradlew --no-scan --max-workers=2 -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest \
+            -PkakalistRustPlaylistJni=true -PkakalistRustQueueJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          python3 - <<'PYAPK'
+          import pathlib,zipfile
+          apks=list(pathlib.Path("androidApp/build/outputs/apk/debug").rglob("*.apk"))
+          files={n for p in apks for n in zipfile.ZipFile(p).namelist()}
+          for abi in ("arm64-v8a","x86_64"):
+              assert "lib/"+abi+"/libkakalist_playlist_jni.so" in files,(abi,apks)
+          PYAPK
+      - name: Preserve the exact tested APK pair for a fresh ephemeral runner
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rust-playlist-debug-apks
+          path: androidApp/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 1
+      - name: Build matched developer control changing only Home pagination
+        if: github.event.before == 'f47379253a17c156d67f2be0f1b290d9745ccf32'
+        shell: bash
+        run: |
+          set -euo pipefail
+          f=shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeChipFeed.kt
+          test "$(git hash-object "$f")" = 5679e39a983b260027ab3c020e993594c3b42aff
+          git apply scripts/home_ab/baseline.patch
+          trap 'git restore -- "$f"' EXIT
+          test "$(git diff --name-only)" = "$f"
+          test "$(git hash-object "$f")" = 1713fb1617bace74c7ac73e5c275ad1f80bdebdf
+          ./gradlew --no-scan --max-workers=2 -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" :androidApp:assembleDebug \
+            -PkakalistRustPlaylistJni=true -PkakalistRustQueueJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          mapfile -t apks < <(find androidApp/build/outputs/apk/debug -name '*.apk')
+          test "${#apks[@]}" = 1
+          cp "${apks[0]}" "$RUNNER_TEMP/home-control.apk"
+      - name: Preserve matched control only for this comparison
+        if: github.event.before == 'f47379253a17c156d67f2be0f1b290d9745ccf32'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: home-debug-control
+          path: ${{ runner.temp }}/home-control.apk
+          retention-days: 1
+          if-no-files-found: error
+  android-emulator:
+    name: Android API ${{ matrix.api }} installed-app runtime
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [24, 35]
+    env:
+      TARGET_API: ${{ matrix.api }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PROBE_PHONE_RADIO: ${{ matrix.api == 35 && github.event.before == '18891d1c72e7ba4e4e9fc8dbcaea3941a207c50f' }}
+      CAPTURE_HOME_TRACE: ${{ matrix.api == 35 && github.event.before == 'f6e0c13a07a8b454ee3765c05d63289cbd77c8e7' }}
+    needs: android-apks
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.api == 35 && github.event.before == 'f47379253a17c156d67f2be0f1b290d9745ccf32' && 45 || 28 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            rust/player/scripts
+            scripts
+      - name: Verify instrumentation transcript grading before boot
+        run: python3 rust/player/scripts/test_grade_android_instrumentation.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rust-playlist-debug-apks
+          path: apks
+      - name: Fetch the single-file control for the same disposable AVD
+        if: matrix.api == 35 && github.event.before == 'f47379253a17c156d67f2be0f1b290d9745ccf32'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: home-debug-control
+          path: matched-control
+      - name: Verify ContentResolver and policy on a disposable x86_64 emulator
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          image="system-images;android-${TARGET_API};google_apis;x86_64"
+          sdkmanager 'platform-tools' 'emulator' "$image" </dev/null
+          test -e /dev/kvm
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          emulator -accel-check
+          df -h "$HOME"
+          # Modern avdmanager and emulator may default to different XDG/legacy homes.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/kakalist-android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/kakalist-jni-test.avd"
+          avdmanager create avd --name kakalist-jni-test --package "$image" --path "$avd" --device pixel_2 </dev/null
+          test -s "$avd/config.ini"
+          # Explicit discovery pointer to the real SDK-generated configuration in this disposable job.
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$TARGET_API" >"$ANDROID_AVD_HOME/kakalist-jni-test.ini"
+          emulator -list-avds | grep -Fx kakalist-jni-test
+          # Capture the original named test script before starting any emulator/ADB process.
+          # SDK and APK inputs are already present. Only API 24 needs the extra namespace.
+          cat >"$RUNNER_TEMP/kakalist-installed-app.sh" <<'ANDROID_RUNTIME'
+          set -Eeuo pipefail
+          trap 'printf "Installed-app setup/test failed at line %s (exit %s)\n" "$LINENO" "$?" >&2' ERR
+          if (( TARGET_API == 24 )); then
+            python3 - <<'PYNET'
+          import socket, pathlib
+          assert {n for _,n in socket.if_nameindex()}=={"lo"}
+          assert not pathlib.Path("/proc/net/route").read_text().splitlines()[1:]
+          with socket.socket() as s: s.bind(("127.0.0.1",0))
+          print("Verified API 24 isolated host network: loopback only, no external route",flush=True)
+          PYNET
+          fi
+          adb start-server
+          export ANDROID_SERIAL=emulator-5554
+          emulator -avd kakalist-jni-test -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048 -partition-size 2048 >"$RUNNER_TEMP/kakalist-emulator.log" 2>&1 &
+          pid=$!
+          cleanup() {
+            rc=$?
+            if ((rc)); then
+              adb devices -l || true
+              adb shell getprop sys.boot_completed || true
+              adb logcat -d -t 140 -s ActivityManager:E AndroidRuntime:E lowmemorykiller:I lmkd:I || true
+              tail -60 "$RUNNER_TEMP/kakalist-emulator.log"
+            fi
+            adb emu kill >/dev/null 2>&1 || true
+            kill "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for ((i=0;i<150;i++));do
+            kill -0 "$pid" || { echo 'Emulator exited before boot'; exit 1; }
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]];then break;fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$TARGET_API"
+          test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = x86_64
+          echo "Runtime verified: API $TARGET_API, x86_64; same APK pair for both jobs."
+          mapfile -t test_apks < <(find apks -iname '*androidtest*.apk')
+          mapfile -t app_apks < <(find apks -iname '*.apk' ! -iname '*androidtest*.apk')
+          test "${#test_apks[@]}" = 1; test "${#app_apks[@]}" = 1
+          adb install -t "${app_apks[0]}"
+          adb install -t "${test_apks[0]}"
+          # Android 7 pm is a separate app_process launcher. Query package service directly.
+          component=$(adb shell cmd package list instrumentation | tr -d '\r' | sed -n 's/^instrumentation:\([^ ]*\).* (target=com\.metrolist\.music\.debug)$/\1/p')
+          test -n "$component"
+          # Run exclusively on this fresh emulator with no service/provider network or user accounts.
+          if (( TARGET_API >= 30 )); then
+            adb shell svc wifi disable
+            adb shell svc data disable
+            adb shell cmd connectivity airplane-mode enable
+            test "$(adb shell cmd connectivity airplane-mode | tr -d '\r')" = enabled
+            test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          fi
+          adb shell am instrument -w -r -e syntheticPlayback 1 -e class com.metrolist.android.playlistimport.RustPlaylistAndroidTest,com.metrolist.android.playback.RustExoQueueAndroidTest,com.metrolist.android.playback.RustLocalMediaSessionAndroidTest "$component" | tee "$RUNNER_TEMP/test-result.txt"
+          python3 rust/player/scripts/grade_android_instrumentation.py "$RUNNER_TEMP/test-result.txt" 3
+
+          # Separate instrumentations AND an explicit process stop. Do not clear the app's private profile.
+          for pass in save restore browse; do
+            adb shell am force-stop com.metrolist.music.debug
+            adb shell am instrument -w -r -e syntheticPlayback 1 -e sessionPass "$pass" -e class com.metrolist.android.playback.RustLocalMediaSessionAndroidTest "$component" | tee "$RUNNER_TEMP/session-$pass.txt"
+            python3 rust/player/scripts/grade_android_instrumentation.py "$RUNNER_TEMP/session-$pass.txt" 1
+            grep -q "RUST_OFFLINE_MEDIA3_${pass^^}_OK" "$RUNNER_TEMP/session-$pass.txt" || {
+              # Android instrumentation streams stdout via logcat on some API levels; JUnit pass and process exit above remain mandatory.
+              adb logcat -d -s System.out:I | grep -F "RUST_OFFLINE_MEDIA3_${pass^^}_OK"
+            }
+          done
+
+          # Sampling is informational and only after the strictly checked functional suite.
+          # The installed APK/test pair hashes and actual checkout tie the sample to an artifact.
+          if (( TARGET_API == 35 )); then
+            # No APK rebuild for the optional phone probe unless the existing disposable
+            # reference emulator first proves the radio gate. Never waive mandatory runtime.
+            if [[ "${PROBE_PHONE_RADIO:-}" == true ]]; then
+              if timeout 55 python3 scripts/phone_perf/offline.py; then
+                printf '%s\n' "$PR_HEAD_SHA" > "$RUNNER_TEMP/radio-probe-ok.sha"
+              else
+                echo "::warning::Reference emulator could not prove isolation; phone APK job must stop before build."
+              fi
+            fi
+            apk_hash=$(sha256sum "${app_apks[0]}" | cut -d' ' -f1)
+            test_hash=$(sha256sum "${test_apks[0]}" | cut -d' ' -f1)
+            build_label="pr-head=$PR_HEAD_SHA;checkout=$(git rev-parse HEAD);app-sha256=$apk_hash;test-sha256=$test_hash;variant=debug;renderer=swiftshader_indirect"
+            if timeout -k 5 240 python3 scripts/benchmark_android_library.py \
+                --disposable-emulator --serial "$ANDROID_SERIAL" --package com.metrolist.music.debug \
+                --build-label "$build_label" --runs 3 >"$RUNNER_TEMP/library-benchmark.json"; then
+              echo "Informational candidate sample only; not a baseline comparison or physical-device result."
+              cat "$RUNNER_TEMP/library-benchmark.json"
+            else
+              echo "::warning::Library benchmark produced no verified sample. Functional checks have already passed; no performance result claimed."
+            fi
+            if [[ -f matched-control/home-control.apk ]]; then
+              echo "One-device ABBA: same signed test APK, offline metadata, no artwork."
+              test "$apk_hash" != "$(sha256sum matched-control/home-control.apk | cut -d' ' -f1)"
+              if ! timeout -k 5 1200 bash scripts/home_ab/run.sh matched-control/home-control.apk "${app_apks[0]}" "${test_apks[0]}" "$build_label"; then
+                echo "::warning::Matched Home comparison incomplete or rejected; no speedup claimed."
+              fi
+            else
+            # New signed-out app profile on this job's disposable AVD only, after all functional
+            # tests and Library sampling. Do not mix the Library fixture with real Home.
+            if [[ "$(adb shell pm clear com.metrolist.music.debug | tr -d '\r')" == Success ]] && \
+                timeout -k 5 300 python3 scripts/benchmark_android_home.py \
+                --disposable-emulator --serial "$ANDROID_SERIAL" --package com.metrolist.music.debug \
+                --build-label "$build_label" --runs 3 >"$RUNNER_TEMP/home-benchmark.json"; then
+              echo "Home: single-build debug emulator, offline synthetic rows, no artwork; NOT before/after."
+              cat "$RUNNER_TEMP/home-benchmark.json"
+              if [[ "${CAPTURE_HOME_TRACE:-}" == true ]]; then
+                if timeout -k 5 100 python3 scripts/home_trace/capture.py --serial "$ANDROID_SERIAL" --out "$RUNNER_TEMP/home-trace"; then
+                  cat "$RUNNER_TEMP/home-trace/window.json"
+                  touch "$RUNNER_TEMP/home-trace-verified"
+                else
+                  echo "::warning::Optional single-build Home trace unavailable; no attribution claimed."
+                fi
+              fi
+            else
+              echo "::warning::Home benchmark produced no verified sample; no Home frame or latency result claimed."
+            fi
+            fi
+          fi
+
+          ANDROID_RUNTIME
+          if (( TARGET_API == 24 )); then
+            # Set only loopback UP inside a fresh, unrouted namespace. Drop back to the
+            # original runner before starting any app-related command. No host firewall changes.
+            sudo unshare --net bash -c '
+              set -eu
+              ip link set lo up
+              exec runuser -u "$1" -- env -i HOME="$2" PATH="$3" ANDROID_HOME="$4" \
+                ANDROID_USER_HOME="$5" ANDROID_EMULATOR_HOME="$6" ANDROID_AVD_HOME="$7" \
+                RUNNER_TEMP="$8" TARGET_API="$9" LANG=C.UTF-8 bash "$8/kakalist-installed-app.sh"
+            ' _ "$(id -un)" "$HOME" "$PATH" "$ANDROID_HOME" "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" "$RUNNER_TEMP" "$TARGET_API"
+          else
+            bash "$RUNNER_TEMP/kakalist-installed-app.sh"
+          fi
+      - name: Preserve exact-head disposable reference radio proof only if available
+        if: matrix.api == 35 && env.PROBE_PHONE_RADIO == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-reference-radio-proof
+          path: ${{ runner.temp }}/radio-probe-ok.sha
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Preserve diagnostic from disposable synthetic API35 only
+        if: matrix.api == 35 && env.CAPTURE_HOME_TRACE == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [[ -f "$RUNNER_TEMP/home-trace-verified" ]]; then echo "HAS_HOME_TRACE=true" >> "$GITHUB_ENV"; fi
+      - name: Keep candidate frame trace temporarily for offline attribution
+        if: env.HAS_HOME_TRACE == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-home-perfetto-api35
+          path: ${{ runner.temp }}/home-trace
+          retention-days: 1
+          if-no-files-found: warn
+
+  isolated-home-apk:
+    name: Verify isolated release-like Home on synthetic API35
+    if: github.event.before == '18891d1c72e7ba4e4e9fc8dbcaea3941a207c50f'
+    needs: android-emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      TARGET_API: '35'
+    steps:
+      - name: Require this run's reference emulator to have proved settled isolation before rebuilding
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: isolated-reference-radio-proof
+          path: ${{ runner.temp }}/reference-radio-proof
+      - name: Reject stale diagnostics before any benchmark build
+        env:
+          HEAD_TO_VERIFY: ${{ github.event.pull_request.head.sha }}
+        run: test "$(cat "$RUNNER_TEMP/reference-radio-proof/radio-probe-ok.sha")" = "$HEAD_TO_VERIFY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify pre-accepted SDK tooling and install pinned Android packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$ANDROID_HOME/licenses/android-sdk-license" || { echo "Android SDK terms must already be accepted on this runner"; exit 1; }
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" 'platforms;android-37.2' 'ndk;30.0.16248370' 'cmake;4.1.2' 'platform-tools' </dev/null
+          test -x "$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+      - name: Build JNI for both supported Android ABIs
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_android_jni.sh "$RUNNER_TEMP/kakalist-jni"
+      - name: Verify the exact official Gradle toolchain plugin before Android build
+        run: |
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker --with-android-marker
+          echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
+      - name: Build benchmark only, attest final manifest and disposable debug signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage=generate-ephemeral-qa-key
+          trap 'echo "::error::isolated APK validation failed at stage=$stage line=$LINENO"' ERR
+          qa=$(mktemp -d "$RUNNER_TEMP/qa-signing.XXXXXXXX")
+          trap 'rm -f -- "$qa/bench.p12"; rmdir -- "$qa" || true' EXIT
+          keytool -genkeypair -noprompt -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 2 \
+            -dname 'CN=Kakalist Temporary QA' -alias androiddebugkey -keystore "$qa/bench.p12" -storepass android -keypass android
+          stage=derive-public-cert-before-build
+          keytool -exportcert -alias androiddebugkey -keystore "$qa/bench.p12" -storepass android > "$RUNNER_TEMP/runner-debug-cert.der"
+          keytool -printcert -file "$RUNNER_TEMP/runner-debug-cert.der" >/dev/null
+          echo "QA certificate prepared before Gradle"
+          stage=assemble-benchmark-only
+          ./gradlew --no-scan --max-workers=2 -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" :androidApp:assembleBenchmark \
+            "-Pandroid.injected.signing.store.file=$qa/bench.p12" -Pandroid.injected.signing.store.type=PKCS12 \
+            -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android \
+            -PkakalistRustPlaylistJni=true -PkakalistRustQueueJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          stage=select-benchmark-apk
+          mapfile -t apks < <(find androidApp/build/outputs/apk/benchmark -name '*.apk')
+          test "${#apks[@]}" = 1
+          cp "${apks[0]}" "$RUNNER_TEMP/isolated-home.apk"
+          p="$RUNNER_TEMP/isolated-home.apk"
+          stage=final-merged-manifest
+          python3 scripts/phone_perf/verify.py "$p" --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          stage=verify-compiled-fixture-entrypoint
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex code --class com.metrolist.android.perf.HomeFixtureActivity "$p" > "$RUNNER_TEMP/fixture.dex.txt"
+          grep -q 'onCreate(' "$RUNNER_TEMP/fixture.dex.txt"
+          echo "FIXTURE_ENTRY final DEX contains benchmark Activity onCreate"
+          stage=verify-apk-signature
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          test -x "$signer"
+          "$signer" verify --print-certs "$p" | tee "$RUNNER_TEMP/signers"
+          stage=signer-format-regression
+          python3 -m unittest discover -s scripts/phone_perf
+          stage=attest-exact-ephemeral-certificate
+          python3 scripts/phone_perf/signer.py "$RUNNER_TEMP/signers" "$RUNNER_TEMP/runner-debug-cert.der"
+          stage=verify-r8-mapping
+          test -s androidApp/build/outputs/mapping/benchmark/mapping.txt
+          sha256sum "$p"
+      - name: Verify isolated no-replacement install and real Home traversal (no timing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          image="system-images;android-${TARGET_API};google_apis;x86_64"
+          sdkmanager 'platform-tools' 'emulator' "$image" </dev/null
+          test -e /dev/kvm
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          emulator -accel-check
+          df -h "$HOME"
+          # Modern avdmanager and emulator may default to different XDG/legacy homes.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/kakalist-android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/kakalist-jni-test.avd"
+          avdmanager create avd --name kakalist-jni-test --package "$image" --path "$avd" --device pixel_2 </dev/null
+          test -s "$avd/config.ini"
+          # Explicit discovery pointer to the real SDK-generated configuration in this disposable job.
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$TARGET_API" >"$ANDROID_AVD_HOME/kakalist-jni-test.ini"
+          emulator -list-avds | grep -Fx kakalist-jni-test
+          emulator -avd kakalist-jni-test -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048 -partition-size 2048 >"$RUNNER_TEMP/offline-avd.log" 2>&1 &
+          pid=$!
+          export ANDROID_SERIAL=emulator-5554
+          trap 'adb emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..150}; do kill -0 "$pid"; if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi; sleep 3; done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell cmd connectivity airplane-mode enable
+          test "$(adb shell cmd connectivity airplane-mode | tr -d '\r')" = enabled
+          test -z "$(adb shell pm list packages | tr -d '\r' | grep -Ex 'package:com.metrolist.music(\.benchmark|\.debug)?' || true)"
+          python3 -m unittest discover -s scripts/phone_perf -p test_scoped_crash.py
+          adb install "$RUNNER_TEMP/isolated-home.apk"
+          timeout 160 python3 scripts/phone_perf/smoke.py
+      - name: Retain verified disposable development APK for one day only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-offline-home-api35
+          path: ${{ runner.temp }}/isolated-home.apk
+          retention-days: 1
+          if-no-files-found: error

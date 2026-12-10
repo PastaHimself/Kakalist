@@ -15,6 +15,7 @@ open class UpdateInstallReceiver : BroadcastReceiver() {
             AppUpdateManager.onPackageReplaced(context)
             return
         }
+        if (!AppUpdateManager.enabled) return
         val crashRecovery = this is CrashUpdateInstallReceiver
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)

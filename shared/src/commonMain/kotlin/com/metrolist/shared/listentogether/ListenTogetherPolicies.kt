@@ -246,3 +246,13 @@ fun driftCorrection(
     val duration = (abs(drift) / abs(speedDelta).coerceAtLeast(0.001f)).toLong().coerceAtMost(60_000L)
     return DriftCorrection.Soft(1f + speedDelta, duration)
 }
+
+/** Optional implementation. Consent, roles, server time estimation and all transport stay in Kotlin. */
+interface RoomSyncPolicy {
+    fun queue(published:List<TrackInfo>,local:List<TrackInfo>,canonical:List<TrackInfo>):List<TrackInfo>?
+    fun correction(current:Long,target:Long,playing:Boolean,synced:Boolean):DriftCorrection?
+}
+internal class RoomSyncDecisions(private val policy:RoomSyncPolicy?) {
+    fun host(p:List<TrackInfo>,l:List<TrackInfo>,c:List<TrackInfo>)=policy?.queue(p,l,c)?:reconcileHostQueue(p,l,c)
+    fun guest(current:Long,target:Long,playing:Boolean,synced:Boolean)=policy?.correction(current,target,playing,synced)?:driftCorrection(current,target,playing,synced)
+}

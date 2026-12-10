@@ -1,0 +1,10 @@
+#EXTM3U
+#METROLIST:ARTIST-LENGTH:7
+#EXTINF:135,🎵A - B - Track 1
+relative one.wav
+#METROLIST:TITLE-ONLY
+#EXTINF:-1,Only - a title
+https://music.youtube.com/watch?v=dQw4w9WgXcQ
+#EXTINF:0.125,Artist - Reprise
+relative one.wav
+unlabelled+recording.flac

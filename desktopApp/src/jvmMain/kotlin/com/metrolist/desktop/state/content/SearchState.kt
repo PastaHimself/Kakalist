@@ -8,6 +8,8 @@ package com.metrolist.desktop.state.content
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.metrolist.desktop.search.DesktopAnonymousSearch
+import com.metrolist.desktop.search.DesktopRustSearch
 import com.metrolist.desktop.state.app.AppState
 import com.metrolist.desktop.state.app.DesktopNavigation
 import com.metrolist.desktop.state.app.UiState
@@ -23,7 +25,7 @@ import org.jetbrains.compose.resources.getString
 
 object SearchState {
     private val controller by lazy {
-        SearchViewModel(AppState.scope)
+        SearchViewModel(AppState.scope, pagePlanner = DesktopRustSearch.configured(), anonymousTransport = DesktopAnonymousSearch.configured())
     }
     var uiState by mutableStateOf(controller.uiState.value)
         private set

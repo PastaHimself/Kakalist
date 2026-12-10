@@ -200,6 +200,8 @@ fun LibraryScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
+            RustCatalogBrowserEntry()
+            RustOfflineDeckEntry()
             LibraryContent(
                 presentation = LibraryContentState.presentation,
                 text = libraryContentText(),

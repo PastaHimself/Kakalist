@@ -320,6 +320,7 @@ import kotlin.time.Instant
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun MobileApp(
+    onPrivateOfflineLibrary:(()->Unit)?=null,
     database: MusicDatabase,
     playbackController: PlaybackController,
     listenTogetherManager: ListenTogetherManager,
@@ -1293,6 +1294,7 @@ fun MobileApp(
 
                             MobileRoute.Library -> {
                                 MobileLibrary(
+                                    onPrivateOfflineLibrary=onPrivateOfflineLibrary,
                                     bottomContentPadding = playerContentPadding,
                                     database = database,
                                     viewModel = libraryViewModel,

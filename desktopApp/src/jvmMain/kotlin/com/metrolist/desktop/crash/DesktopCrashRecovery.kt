@@ -25,6 +25,7 @@ import com.metrolist.shared.generated.resources.crash_title
 import com.metrolist.shared.generated.resources.crash_updates_action
 import com.metrolist.shared.generated.resources.crash_updates_checking
 import com.metrolist.shared.generated.resources.crash_updates_error
+import com.metrolist.shared.generated.resources.fork_updates_unavailable
 import com.metrolist.shared.generated.resources.crash_updates_no_updates
 import com.metrolist.shared.utils.XdgUtils
 import com.metrolist.shared.utils.openUrl
@@ -180,12 +181,13 @@ object DesktopCrashRecovery {
                     exitProcess(0)
                 }
                 action(Res.string.crash_close) { exitProcess(0) }
-                val update = action(Res.string.crash_updates_checking) {}
+                val update = action(if (DesktopUpdateManager.enabled) Res.string.crash_updates_checking else Res.string.fork_updates_unavailable) {}
                 update.isEnabled = false
                 frame.add(actions, BorderLayout.SOUTH)
                 frame.setSize(900, 650)
                 frame.setLocationRelativeTo(null)
                 frame.isVisible = true
+                if (!DesktopUpdateManager.enabled) return@invokeLater
                 Thread({
                     val result = runBlocking { DesktopUpdateManager.checkForRecovery() }
                     EventQueue.invokeLater {

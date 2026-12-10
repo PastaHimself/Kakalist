@@ -19,6 +19,9 @@ struct MetrolistApp: App {
     @UIApplicationDelegateAdaptor(AutomaticBackupAppDelegate.self) private var appDelegate
 
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        OfflineFixtureDiagnostics.stage("app-init")
+        #endif
         IosCrashRecovery.shared.install()
         NSSetUncaughtExceptionHandler { exception in
             IosCrashRecovery.shared.recordNative(message: "\(exception.name.rawValue): \(exception.reason ?? "")\n\(exception.callStackSymbols.joined(separator: "\n"))")
@@ -176,14 +179,22 @@ private final class SentryConsentObserver: NSObject, @unchecked Sendable {
 
 private struct AppHostView: View {
     @State private var statusBarHidden = false
+    @State private var showOffline = false
 
     var body: some View {
         ComposeView()
             .ignoresSafeArea()
             .statusBarHidden(statusBarHidden)
+            #if DEBUG && targetEnvironment(simulator)
+            .task { await PrivateOfflineSimulatorProof.run() }
+            #endif
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("com.metrolist.statusBarVisibilityChanged"))) { notification in
                 statusBarHidden = (notification.object as? NSNumber)?.boolValue ?? false
             }
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("com.metrolist.privateOfflineLibrary"))) { _ in
+                showOffline = IosRustOfflineBridge.shared.available
+            }
+            .sheet(isPresented: $showOffline) { PrivateOfflineLibraryView() }
             .onOpenURL { url in
                 MainViewControllerKt.handleOpenUrl(url: url.absoluteString)
             }

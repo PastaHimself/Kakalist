@@ -1,0 +1,63 @@
+name: Rust native desktop development packages
+on:
+  pull_request:
+    paths:
+      - 'rust/player/**'
+      - '.github/workflows/rust-portable-desktop.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    # A scarce Apple host must not prevent a newer Windows or Linux runtime from being checked.
+    concurrency:
+      group: rust-portable-packages-${{ github.event.pull_request.number }}-${{ matrix.os }}
+      cancel-in-progress: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build and test on actual host OS, from locked sources
+        working-directory: rust/player
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 test --locked --package kakalist-player
+          cargo +1.85.1 build --locked --release --bin kakalist
+      - name: Prepare two hash-verified Windows decoder test tools (runner-local only)
+        if: runner.os == 'Windows'
+        run: python rust/player/scripts/prepare_windows_test_audio.py
+      - name: Exercise the unpacked binary in two fresh processes, without touching user data
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=python3; bin=rust/player/target/release/kakalist
+          if [[ "$RUNNER_OS" == Windows ]]; then py=python; bin+=.exe; fi
+          set --
+          # Platform-native audio is independently reported, never inferred from a green packaging check.
+          if [[ "$RUNNER_OS" == Windows ]]; then set -- --audio; elif command -v ffprobe && command -v ffplay; then set -- --audio; fi
+          "$py" rust/player/scripts/package_portable_cli.py "$bin" dist-rust-dev "$(git rev-parse HEAD)" "$@"
+      - name: Run original Kotlin desktop import client against extracted native binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Wrapper checksum is pinned in the original project. No app account or external playback is needed.
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cmd.exe //c gradlew.bat --version
+            python rust/player/scripts/smoke_portable_jvm.py dist-rust-dev
+          else
+            ./gradlew --version
+            python3 rust/player/scripts/smoke_portable_jvm.py dist-rust-dev
+          fi
+      - name: Keep only the unsigned development archive and digest (three days)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unsigned-rust-offline-${{ matrix.os }}
+          path: dist-rust-dev/
+          if-no-files-found: error
+          retention-days: 3

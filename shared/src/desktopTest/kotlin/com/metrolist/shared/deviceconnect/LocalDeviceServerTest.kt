@@ -32,6 +32,28 @@ class LocalDeviceServerTest {
     }
 
     @Test
+    fun acceptsLocalIpv4OnTheAvailableStackAndReleasesItsPort() = runBlocking {
+        if (System.getProperty("java.net.preferIPv4Stack") == "true")
+            assertEquals("0.0.0.0", deviceConnectWildcardHost())
+        val server = LocalDeviceServer()
+        val client = createDeviceConnectHttpClient()
+        val port = server.start(0, onFailure = {}) { ch ->
+            ch.incoming.firstOrNull()?.let { ch.send(it) }
+        }
+        try {
+            withTimeout(5_000.milliseconds) {
+                client.webSocket(host = "127.0.0.1", port = port, path = "/connect") {
+                    send("ipv4-only");assertEquals("ipv4-only",assertIs<Frame.Text>(incoming.receive()).readText())
+                }
+            }
+        } finally {
+            client.close()
+            server.stop()
+        }
+        ServerSocket(port).use { assertTrue(it.isBound) }
+    }
+
+    @Test
     fun acceptsConnectionsOverIpv4AndIpv6() =
         runBlocking {
             val server = LocalDeviceServer()

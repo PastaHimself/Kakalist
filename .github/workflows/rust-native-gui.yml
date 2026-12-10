@@ -1,0 +1,100 @@
+name: Rust native offline graphical app
+on:
+  pull_request:
+    paths:
+      - 'rust/desktop/**'
+      - 'rust/player/**'
+      - '.github/workflows/rust-native-gui.yml'
+permissions:
+  contents: read
+jobs:
+  native-window:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    # A scarce Apple host must not prevent a newer Windows or Linux runtime from being checked.
+    concurrency:
+      group: rust-native-gui-${{ github.event.pull_request.number }}-${{ matrix.os }}
+      cancel-in-progress: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_INCREMENTAL: "false"
+      RUSTUP_TOOLCHAIN: 1.89.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Linux native graphics and private audio test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg libasound2-dev libxkbcommon-x11-0 libgl1-mesa-dri libglx-mesa0 xvfb xauth xdotool pulseaudio pulseaudio-utils libasound2-plugins
+      - name: Build the actual native frontend from its own lockfile
+        shell: bash
+        working-directory: rust/desktop
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal
+          cargo +1.89.0 build --locked
+      - name: Assemble and verify an unsigned native QA bundle (never uploaded)
+        shell: bash
+        run: |
+          set -eu
+          exe=rust/desktop/target/debug/kakalist-desktop
+          target=$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
+          bundle="$RUNNER_TEMP/kakalist-native-dev"
+          child=kakalist-desktop
+          py=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then exe="$exe.exe"; child="$child.exe"; py=python; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then child="Kakalist Offline.app/Contents/MacOS/kakalist-desktop"; fi
+          "$py" rust/desktop/scripts/package_gui.py "$exe" "$bundle" "$(git rev-parse HEAD)" "$target"
+          echo "KAKALIST_PACKED_GUI=$bundle/unpacked/$child" >> "$GITHUB_ENV"
+      - name: Launch and verify nonblank actual rendered client surface
+        shell: bash
+        run: |
+          set -eu
+          exe="$KAKALIST_PACKED_GUI"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python rust/desktop/scripts/native_window.py "$exe"
+          elif [[ "$RUNNER_OS" == Linux ]]; then
+            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 rust/desktop/scripts/native_window.py "$exe"
+          else
+            python3 rust/desktop/scripts/native_window.py "$exe"
+          fi
+      - name: Actual Linux window controls, independent PCM, private two-process resume
+        if: runner.os == 'Linux'
+        run: rust/desktop/scripts/linux_window.sh "$KAKALIST_PACKED_GUI"
+      - name: Drive Linux desktop controls from a separate client on a private session bus
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- rust/desktop/scripts/linux_window.sh "$KAKALIST_PACKED_GUI" --media
+      - name: Open the same isolated profile in historic, candidate and historic GUI processes
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -eu
+          base=c30e1cd8be63cd9627554a0d2912372a06edc9e3
+          git fetch --no-tags --depth=1 origin "$base"
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          old="$RUNNER_TEMP/kakalist-historical"; mkdir "$old"
+          git archive "$base" rust/player rust/desktop LICENSE | tar -x -C "$old"
+          cargo build --locked --manifest-path "$old/rust/desktop/Cargo.toml" --target-dir "$GITHUB_WORKSPACE/rust/desktop/target"
+          cp rust/desktop/target/debug/kakalist-desktop "$old/original-gui"
+          rust/desktop/scripts/linux_window.sh "$KAKALIST_PACKED_GUI" --compat "$old/original-gui"
+      - name: Exercise native discovery without any possible public provider request
+        if: runner.os == 'Linux'
+        working-directory: rust/desktop
+        run: |
+          cargo +1.89.0 test --locked --features fixture-search
+          cargo +1.89.0 build --locked --features fixture-search
+          # Root creates only the disposable network namespace; the application still runs as the unprivileged runner.
+          sudo unshare -n runuser -u "$(id -un)" -- xvfb-run -a python3 scripts/discovery_window.py target/debug/kakalist-desktop
+
+      - name: Verify opt-in generated HTTP Range audio, seek and EOF against independent loopback PCM
+        if: runner.os == 'Linux'
+        working-directory: rust/desktop
+        run: |
+          cargo +1.89.0 build --locked --features fixture-audio
+          scripts/linux_window.sh target/debug/kakalist-desktop --remote

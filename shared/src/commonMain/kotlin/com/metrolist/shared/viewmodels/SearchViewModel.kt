@@ -4,6 +4,9 @@ import com.metrolist.innertubex.utils.YouTubeUrlParser
 import com.metrolist.shared.api.YouTubeRepository
 import com.metrolist.shared.auth.isDelegationInstallationOf
 import com.metrolist.shared.auth.isVisitorPublicationOf
+import com.metrolist.shared.model.AnonymousSongSearch
+import com.metrolist.shared.model.SearchPagePlanner
+import com.metrolist.shared.model.selectSearchPage
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SearchResultPage
 import com.metrolist.shared.model.SearchSuggestions
@@ -34,6 +37,8 @@ import kotlin.time.Duration.Companion.milliseconds
 class SearchViewModel(
     private val scope: CoroutineScope,
     private val repository: YouTubeRepository = GlobalYouTubeRepository.instance,
+    private val pagePlanner: SearchPagePlanner? = null,
+    private val anonymousTransport: AnonymousSongSearch? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -223,6 +228,8 @@ class SearchViewModel(
                             currentQuery,
                             filter,
                             recordSearchHistory = recordSearchHistory,
+                            planner = pagePlanner,
+                            anonymousTransport = anonymousTransport,
                         )
                     if (isCurrentSearchRequest(_uiState.value, currentQuery, filter)) {
                         _uiState.update { state ->
@@ -280,6 +287,8 @@ class SearchViewModel(
                             filter,
                             continuation,
                             recordSearchHistory = recordSearchHistory,
+                            planner = pagePlanner,
+                            anonymousTransport = anonymousTransport,
                         )
                     val latest = _uiState.value
                     if (loadMoreGeneration != generation || !isCurrentSearchRequest(latest, query, filter, submitted) ||
@@ -287,6 +296,12 @@ class SearchViewModel(
                     ) {
                         return@launch
                     }
+                    val previous = latest.unfilteredResults ?: latest.filteredResults
+                    val precomputed = if (pagePlanner == null) null else selectSearchPage(
+                        previous?.items.orEmpty() + nextPage.items, null, nextPage.continuation,
+                        nextPage.continuation == continuation || nextPage.continuation in consumedContinuations, pagePlanner,
+                    )
+                    if (loadMoreGeneration != generation) return@launch
                     consumedContinuations += continuation
                     _uiState.update { current ->
                         if (!isCurrentSearchRequest(current, query, filter, submitted) ||
@@ -295,7 +310,8 @@ class SearchViewModel(
                             current
                         } else {
                             val merged =
-                                appendSearchResultPage(
+                                precomputed?.takeIf { (current.unfilteredResults ?: current.filteredResults) === previous }
+                                    ?: appendSearchResultPage(
                                     current.unfilteredResults ?: current.filteredResults,
                                     nextPage,
                                     continuation,

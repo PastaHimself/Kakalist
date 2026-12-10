@@ -7,6 +7,7 @@
 
 package com.metrolist.shared.ui.player
 
+import com.metrolist.shared.ui.design.expressive.components.MiniPlayerFinish
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.BoundsTransform
@@ -3104,6 +3105,8 @@ fun PlayerScreen(
                                                 // The player menu also opens the sleep timer.
                                                 showSleepTimerButton = !playerActionsAtBottom,
                                                 compactHandleSpace = usesCompactQueuePeek,
+                                                touchTarget = if (!isTv && platform.playerShelfFinish != MiniPlayerFinish.STANDARD) 48.dp else 40.dp,
+                                                shelfFinish = if (isTv) MiniPlayerFinish.STANDARD else platform.playerShelfFinish,
                                             )
                                         }
                                     }

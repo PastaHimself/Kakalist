@@ -129,6 +129,8 @@ Kakalist uses these projects and services.
 
 Kakalist is maintained by [PastaHimself](https://github.com/PastaHimself). It is a fork of Metrolist, built by [the Metrolist development team](https://github.com/MetrolistGroup) and released under the [GPL-3.0](LICENSE).
 
+See the [upstream contributors](https://github.com/MetrolistGroup/Metrolist/graphs/contributors) and the [developer docs](docs/README.md). Kakalist also has a standalone experimental [Rust offline player](rust/player/README.md).
+
 <br>
 
 > [!WARNING]

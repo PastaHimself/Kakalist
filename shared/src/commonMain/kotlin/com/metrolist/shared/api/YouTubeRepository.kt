@@ -65,6 +65,7 @@ import com.metrolist.shared.generated.resources.songs
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.AlbumPage
 import com.metrolist.shared.model.AlbumTiny
+import com.metrolist.shared.model.AnonymousSongSearch
 import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.ArtistPageResult
 import com.metrolist.shared.model.BrowsePageData
@@ -78,6 +79,7 @@ import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.model.PodcastPage
 import com.metrolist.shared.model.RadioQueuePage
 import com.metrolist.shared.model.SearchFilter
+import com.metrolist.shared.model.SearchPagePlanner
 import com.metrolist.shared.model.SearchResultPage
 import com.metrolist.shared.model.SearchSuggestions
 import com.metrolist.shared.model.SearchSummary
@@ -584,7 +586,8 @@ class YouTubeRepository(
         params: String? = null,
         title: String? = null,
         loadAllPages: Boolean = true,
-    ): BrowsePageData = browseOperations.getBrowsePageData(browseId, params, title, loadAllPages)
+        publicBrowse: com.metrolist.shared.model.AnonymousPublicBrowse? = null,
+    ): BrowsePageData = browseOperations.getBrowsePageData(browseId, params, title, loadAllPages, publicBrowse)
 
     suspend fun getHomeSectionsContinuation(
         token: String,
@@ -1892,6 +1895,8 @@ class YouTubeRepository(
         continuation: String? = null,
         recordSearchHistory: Boolean = false,
         allowOfflineFallback: Boolean = true,
+        planner: SearchPagePlanner? = null,
+        anonymousTransport: AnonymousSongSearch? = null,
         applyContentFilters: Boolean = true,
     ): SearchResultPage {
         check(allowOfflineFallback || PlaybackNetworkStateStore.current.connected) { "Network unavailable for track resolution" }
@@ -1905,6 +1910,8 @@ class YouTubeRepository(
                         continuation,
                         recordSearchHistory,
                         throwOnFailure = !allowOfflineFallback,
+                        planner = planner,
+                        anonymousTransport = anonymousTransport,
                         applyContentFilters = applyContentFilters,
                     )
                 }
@@ -2640,7 +2647,8 @@ class YouTubeRepository(
         playlistId: String,
         setVideoId: String,
         successorSetVideoId: String?,
-    ): Result<Unit> = playlistEdits.movePlaylistSong(playlistId, setVideoId, successorSetVideoId)
+        policy: com.metrolist.shared.playlist.AccountPlaylistPolicy? = null,
+    ): Result<Unit> = playlistEdits.movePlaylistSong(playlistId, setVideoId, successorSetVideoId, policy)
 
     suspend fun removePlaylistSong(
         playlistId: String,

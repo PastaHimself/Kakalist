@@ -26,6 +26,8 @@ data class HomePaginationKey(
 class HomePaginationTrigger {
     private var lastPage: HomePaginationKey? = null
     private var lastScrollRevision = -1L
+    private var evaluatedState: HomeUiState? = null
+    private var evaluatedPage: HomePaginationKey? = null
 
     fun shouldLoad(
         state: HomeUiState,
@@ -35,7 +37,18 @@ class HomePaginationTrigger {
         val ready =
             nearEnd && !state.isLoading && !state.isRefreshing && !state.isRestoringCache && !state.isRevalidating &&
                 !state.isContentLoading && !state.isAllContentPending && !state.isLoadingMore && !state.loadMoreError
-        return shouldLoad(state.homePaginationKey.takeIf { ready }, scrollRevision, state.isLoadingMore)
+        if (state !== evaluatedState) {
+            // Release the previous feed even if the new one is not ready to paginate yet.
+            evaluatedState = null
+            evaluatedPage = null
+        }
+        if (!ready) return shouldLoad(null, scrollRevision, state.isLoadingMore)
+        if (evaluatedState == null) {
+            // Scroll offsets change every frame; chip eligibility changes with the published feed snapshot.
+            evaluatedPage = state.homePaginationKey
+            evaluatedState = state
+        }
+        return shouldLoad(evaluatedPage, scrollRevision, false)
     }
 
     fun shouldLoad(

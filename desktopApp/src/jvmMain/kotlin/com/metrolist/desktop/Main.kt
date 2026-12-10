@@ -1105,6 +1105,9 @@ private fun runDesktopApp(args: Array<String>) {
     DesktopBackupRestoreManager
         .applyPendingRestore(Settings.shared)
     val settings = Settings.shared
+    val launchOfflineLibrary=args.contentEquals(arrayOf("--local-playlists")) &&
+        !System.getenv("KAKALIST_RUST_OFFLINE_DECK_BIN").isNullOrBlank() && !System.getenv("KAKALIST_RUST_CATALOG_DIR").isNullOrBlank()
+    if(launchOfflineLibrary)com.metrolist.desktop.ui.screens.OfflineDeckLaunch.requested.set(true)
     desktopRenderApiOverride(
         choice = settings.desktopRenderBackend,
         osName = OsUtil.name,
@@ -1524,7 +1527,7 @@ private fun runDesktopApp(args: Array<String>) {
 
         val startRoute =
             remember {
-                when (defaultOpenTabRoot(Settings.shared.desktopDefaultOpenTab())) {
+                if(launchOfflineLibrary) Screen.Library else when (defaultOpenTabRoot(Settings.shared.desktopDefaultOpenTab())) {
                     "SEARCH" -> {
                         Screen.Search
                     }
@@ -1554,7 +1557,7 @@ private fun runDesktopApp(args: Array<String>) {
             rememberNavigationState(
                 startRoute,
                 topLevelRoutes,
-                initialDestination = remember { defaultOpenTabScreen(Settings.shared.desktopDefaultOpenTab()) },
+                initialDestination = remember { if(launchOfflineLibrary) Screen.Library else defaultOpenTabScreen(Settings.shared.desktopDefaultOpenTab()) },
             )
         val navigator = remember(navigationState) { Navigator(navigationState) }
         DisposableEffect(navigator) {

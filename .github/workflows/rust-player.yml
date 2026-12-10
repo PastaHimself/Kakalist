@@ -1,0 +1,383 @@
+name: Rust offline player
+on:
+  pull_request:
+    paths:
+      - 'rust/player/**'
+      - 'shared/schemas/com.metrolist.shared.db.MusicDatabase/69.json'
+      - 'shared/build.gradle.kts'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/cast/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/cast/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/listentogether/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/listentogether/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/listentogether/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/ListenTogetherState.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/scrobble/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/scrobble/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/scrobble/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/LyricsState.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/MusicQueue.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playback/QueueEditPlanner.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/RustQueueNative.kt'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/RustQueueParityTest.kt'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/RustBundledQueueTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/PlayerState.kt'
+      - 'shared/src/commonTest/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrameTest.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/RustPlaylistNative.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/DesktopRustJniTest.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/ffmpeg/HttpRangeInputStream.kt'
+      - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/MusicPlayer.kt'
+      - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMedia.kt'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMediaTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustOfflineDeck.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/DesktopOfflineSession.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/DesktopQueueRadio.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/Main.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/FullOfflineAppJourney.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckJourneyTest.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckPlayerSessionTest.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManager.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManagerTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/BrowseState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/PlaylistAlbumState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/PlaylistSongReorder.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/state/content/RustAccountPlaylistTest.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubePlaylistEdits.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlist/AccountPlaylistPolicy.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlist/RustAccountPlaylistNative.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeBrowseOperations.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/search/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeSearchOperations.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/SearchPagePlan.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/AnonymousSongSearch.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/SearchViewModel.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/playlistimport/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/settings/BackupRestoreSettings.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/M3uRecords.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/UniversalPlaylistParser.kt'
+      - '.github/workflows/rust-player.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'rust/player/**'
+      - 'shared/build.gradle.kts'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/cast/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/cast/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/listentogether/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/listentogether/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/listentogether/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/ListenTogetherState.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/scrobble/**'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/scrobble/**'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/scrobble/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/LyricsState.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrame.kt'
+      - 'shared/src/commonTest/kotlin/com/metrolist/shared/playlistimport/NativePlaylistFrameTest.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/RustPlaylistNative.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/DesktopRustJniTest.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playback/ffmpeg/HttpRangeInputStream.kt'
+      - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/MusicPlayer.kt'
+      - 'shared/src/desktopMain/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMedia.kt'
+      - 'shared/src/desktopTest/kotlin/com/metrolist/shared/playback/ffmpeg/DesktopPublicMediaTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/LibraryScreen.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustCatalogBrowser.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/RustOfflineDeck.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/DesktopOfflineSession.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/playback/DesktopQueueRadio.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/Main.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/FullOfflineAppJourney.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckJourneyTest.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/OfflineDeckPlayerSessionTest.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/ui/screens/DesktopRustCatalogBrowserTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManager.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/backup/DesktopBackupRestoreManagerTest.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/search/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/SearchState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/BrowseState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/PlaylistAlbumState.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/state/content/PlaylistSongReorder.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/state/content/RustAccountPlaylistTest.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubePlaylistEdits.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlist/AccountPlaylistPolicy.kt'
+      - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlist/RustAccountPlaylistNative.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeBrowseOperations.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/SearchResultsList.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/search/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeSearchOperations.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/SearchPagePlan.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/model/AnonymousSongSearch.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/SearchViewModel.kt'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/playlistimport/**'
+      - 'desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/ui/screens/settings/BackupRestoreSettings.kt'
+      - 'desktopApp/src/jvmTest/kotlin/com/metrolist/desktop/playlistimport/**'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/M3uRecords.kt'
+      - 'shared/src/commonMain/kotlin/com/metrolist/shared/playlistimport/UniversalPlaylistParser.kt'
+      - '.github/workflows/rust-player.yml'
+  workflow_dispatch:
+
+# Do not run two long native FFmpeg/Gradle builds for successive pushes to the same PR.
+concurrency:
+  group: rust-migration-${{ github.event.pull_request.number || github.ref }}
+  # Let a running full regression finish while newer checkpoints queue.
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  offline-player:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust/player
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install supported Rust toolchain
+        run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt,clippy
+      - name: Build and verify playlist compatibility
+        run: |
+          cargo +1.85.1 fmt --check
+          cargo +1.85.1 clippy --locked --features native-http,x11-ui --all-targets -- -D warnings
+          cargo +1.85.1 build --release --locked
+          cargo +1.85.1 test --locked
+          cargo +1.85.1 test --features native-http,x11-ui --locked
+      - name: Verify playback with generated audio
+        run: |
+          if ! command -v ffplay || ! command -v ffprobe; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          cargo +1.85.1 test --locked -- --ignored
+      - name: Exercise native Linux playlist window on an isolated display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool fontconfig fonts-dejavu-core mpv
+          cargo +1.85.1 build --locked --features x11-ui --bin kakalist-ui
+          xvfb-run -a python3 scripts/smoke_x11.py ./target/debug/kakalist-ui
+          xvfb-run -a python3 scripts/smoke_transport.py ./target/debug/kakalist-ui
+          xvfb-run -a python3 scripts/smoke_session_restart.py ./target/debug/kakalist-ui
+
+      - name: Use JDK 25 for the desktop bridge
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Compare native output with the Kotlin reference on a real JVM
+        run: scripts/smoke_jvm.sh ./target/release/kakalist
+
+  room-catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: rust/player
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify full-feature build on the patched SQLite binding's supported toolchain
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal --component clippy
+          cargo +1.89.0 clippy --all-features --all-targets --locked -- -D warnings
+          cargo +1.89.0 test --all-features --locked
+          cargo +1.89.0 run --release --locked --example evaluate_recommend
+          cargo +1.89.0 build --locked --release --features room-library --bin kakalist
+      - name: Full current-schema synthetic offline import, rollback and privacy
+        run: python3 scripts/smoke_room.py target/release/kakalist
+
+  desktop-import-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Resolve the exact official Gradle toolchain plugin from verified artifacts
+        run: |
+          python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker --with-android-marker
+          echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
+      - name: Verify pinned FFmpeg/JNI Maven inputs before starting the native compilation
+        run: python3 rust/player/scripts/prefetch_desktop_jars.py "$RUNNER_TEMP/ffmpeg-build/downloads"
+      - name: Prepare the pinned desktop FFmpeg dependency required by the app
+        uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: linux-x86_64
+      - uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: rust-desktop-import
+          cache-read-only: 'true'
+          persist-configuration-cache: 'false'
+      - name: Build Rust import engine
+        working-directory: rust/player
+        run: cargo build --release --locked --features native-http --bin kakalist --example range_fixture --example search_pages_fixture
+      - name: Exercise the existing application import entry point on both engines
+        run: |
+          export KAKALIST_TEST_RUST_BIN="$PWD/rust/player/target/release/kakalist"
+          export KAKALIST_TEST_SEARCH_PAGES="$PWD/rust/player/target/release/examples/search_pages_fixture"
+          test -x "$KAKALIST_TEST_SEARCH_PAGES"
+          test -x "$KAKALIST_TEST_RUST_BIN"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*DesktopRustPlaylistImportTest' \
+            --tests '*DesktopRustSearchTest.providerPageToActualClickHandoff' \
+            --tests '*DesktopRustSearchTest.invalidResultsAndFailuresFallBackButCancellationPropagates' \
+            --tests '*DesktopRustSearchTest.nativeTransportRulesAndFallbackAreAccountSafe' \
+            --tests '*DesktopRustSearchTest.nativeFilteredPagingIsScopedAndReachesExistingQueuePolicy' \
+            --tests '*DesktopRustSearchTest.publicBrowseOnlyAcceptsSignedOutUnparameterizedRoots'
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustPlaylistImportTest.xml"))
+          cases = [tc for p in paths for tc in ET.parse(p).iter("testcase") if tc.attrib.get("name","").startswith("bothEnginesFeed")]
+          if len(cases) != 1 or any(cases[0].find(tag) is not None for tag in ("skipped","error","failure")):
+              raise SystemExit("Expected one executed, passing desktop import parity test")
+          paths = list(pathlib.Path("desktopApp/build/test-results").rglob("TEST-*DesktopRustSearchTest.xml"))
+          cases = [tc for p in paths for tc in ET.parse(p).iter("testcase")]
+          if len(cases) != 5 or any(tc.find(t) is not None for tc in cases for t in ("skipped","error","failure")):
+              raise SystemExit("Expected all five deterministic desktop search/browse gate tests to execute and pass")
+          PY
+      - name: Ensure the system reference decoder and fixture generator are available
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+      - name: Verify generated audio through native ranges and the real desktop player
+        run: |
+          export KAKALIST_TEST_RANGE_FIXTURE="$PWD/rust/player/target/release/examples/range_fixture"
+          test -x "$KAKALIST_TEST_RANGE_FIXTURE"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :shared:rustPublicMediaTest --tests '*controlledSourceFeedsRealPlayerAndProducesPcm' --tests '*refusalInvalidRangeAndCancellationStayBounded' --tests '*generatedVorbisWithIndependentFileAndBothRangeControls' --tests '*NativePlaylistFrameTest'
+          python3 - <<'PYXML'
+          from pathlib import Path
+          from xml.etree.ElementTree import parse
+          p, = Path("shared/build/test-results/rustPublicMediaTest").glob("TEST-*DesktopPublicMediaTest.xml")
+          suite = parse(p).getroot()
+          assert [suite.get(x) for x in ("tests","skipped","failures","errors")] == ["3","0","0","0"],suite.attrib
+          f,=Path("shared/build/test-results/rustPublicMediaTest").glob("TEST-*NativePlaylistFrameTest.xml")
+          f=parse(f).getroot()
+          assert [f.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],f.attrib
+          PYXML
+      - name: Verify in-process Rust JNI through the actual desktop import
+        run: |
+          cargo test --manifest-path rust/player/Cargo.toml --locked -p kakalist-playlist-jni
+          cargo build --manifest-path rust/player/Cargo.toml --locked --release -p kakalist-playlist-jni
+          export KAKALIST_TEST_PLAYLIST_JNI="$PWD/rust/player/target/release/libkakalist_playlist_jni.so"
+          test -s "$KAKALIST_TEST_PLAYLIST_JNI"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*DesktopRustJniTest'
+          python3 - <<'PYXML'
+          from pathlib import Path
+          from xml.etree.ElementTree import parse
+          p, = Path("desktopApp/build/test-results/jvmTest").glob("TEST-*DesktopRustJniTest.xml")
+          s = parse(p).getroot()
+          assert [s.get(x) for x in ("tests","skipped","failures","errors")] == ["1","0","0","0"],s.attrib
+          PYXML
+      - name: Actual authenticated playlist operation through mock transport only
+        run: |
+          export KAKALIST_TEST_PLAYLIST_JNI="$PWD/rust/player/target/release/libkakalist_playlist_jni.so"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*RustAccountPlaylistTest'
+          python3 - <<'PYACCOUNT'
+          from pathlib import Path
+          from xml.etree.ElementTree import parse
+          p,=Path("desktopApp/build/test-results/jvmTest").glob("TEST-*RustAccountPlaylistTest.xml")
+          s=parse(p).getroot()
+          expected = {
+              'delayedSyntheticRefreshCannotRepopulateAProfileAfterSwitchOrEviction[jvm]',
+              'onlySyntheticAuthenticatedWritesAndNoRetryAfterAmbiguousAck[jvm]',
+              'realPlannerMatchesExistingPreviewAndRejectsAliasedPlans[jvm]',
+              'scopedPickerDoesNotConsultUnownedSourcesEvenWhenSignedOutOrEmpty[jvm]',
+              'twoSyntheticProfilesKeepOnlyScopedPickerMetadataAndRejectLateCallbacks[jvm]',
+          }
+          assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["5","0","0","0"],s.attrib
+          assert {c.get("name") for c in s.findall("testcase")} == expected, s.attrib
+          PYACCOUNT
+      - name: Differential actual queue test with the built JNI library
+        run: |
+          export KAKALIST_TEST_PLAYLIST_JNI="$PWD/rust/player/target/release/libkakalist_playlist_jni.so"
+          test -s "$KAKALIST_TEST_PLAYLIST_JNI"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :shared:rustQueueParityTest :shared:rustBundledQueueTest
+          python3 - <<'PYQUEUE'
+          import pathlib,xml.etree.ElementTree as E
+          p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustQueueParityTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
+          p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustScrobbleJourneyTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
+          p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustRoomJourneyTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["2","0","0","0"],root.attrib
+          p,=pathlib.Path("shared/build/test-results/rustQueueParityTest").glob("TEST-*RustFcastJourneyTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
+          p,=pathlib.Path("shared/build/test-results/rustBundledQueueTest").glob("TEST-*RustBundledQueueTest.xml")
+          root=E.parse(p).getroot()
+          assert [root.get(x) for x in ("tests","skipped","failures","errors")]==["1","0","0","0"],root.attrib
+          PYQUEUE
+          export KAKALIST_TEST_CLASSPATH="$RUNNER_TEMP/fcast-classpath"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" -I rust/player/scripts/fcast_classpath.gradle --no-scan --no-configuration-cache :shared:writeFcastTestClasspath
+          rust/player/scripts/smoke_fcast_lan.sh
+      - name: Run the foreign C ownership and bounds consumer on Linux
+        run: |
+          cargo build --manifest-path rust/player/Cargo.toml --locked --release -p kakalist-playlist-c
+          rust/player/scripts/smoke_cabi.sh "$PWD/rust/player/target/release"
+          python3 rust/player/scripts/smoke_private_cabi.py "$PWD/rust/player/target/release/libkakalist_playlist_c.so"
+
+      - name: Open the actual native desktop catalog view on a disposable display
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal
+          cargo +1.89.0 build --manifest-path rust/player/Cargo.toml --release --locked --features room-library --bin kakalist
+          command -v xvfb-run && command -v xauth || (sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth)
+          export KAKALIST_TEST_CATALOG_DIR="$RUNNER_TEMP/synthetic-catalog-profile"
+          export KAKALIST_TEST_CATALOG_BIN="$PWD/rust/player/target/release/kakalist"
+          python3 rust/player/scripts/smoke_room.py --prepare "$RUNNER_TEMP/synthetic-room.db"
+          KAKALIST_LIBRARY_DIR="$KAKALIST_TEST_CATALOG_DIR" "$KAKALIST_TEST_CATALOG_BIN" library room import demo "$RUNNER_TEMP/synthetic-room.db"
+          export KAKALIST_TEST_SYNTHETIC_ROOM="$RUNNER_TEMP/synthetic-room.db"
+          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*DesktopRustCatalogBrowserTest' --tests '*DesktopBackupRestoreManagerTest.actualAppBackupImportsIntoReadOnlyRustCatalogWithoutSettings'
+          python3 - <<'PYXML'
+          import pathlib,xml.etree.ElementTree as E
+          p,=pathlib.Path("desktopApp/build/test-results/jvmTest").glob("TEST-*DesktopRustCatalogBrowserTest.xml")
+          s=E.parse(p).getroot()
+          assert [s.get(k) for k in ("tests","failures","errors","skipped")]==["2","0","0","0"],s.attrib
+          p,=pathlib.Path("desktopApp/build/test-results/jvmTest").glob("TEST-*DesktopBackupRestoreManagerTest.xml")
+          s=E.parse(p).getroot()
+          assert [s.get(k) for k in ("tests","failures","errors","skipped")]==["1","0","0","0"],s.attrib
+          PYXML
+      - name: Import, restart, pick a repeated occurrence and decode original PCM through the desktop Library
+        run: |
+          export KAKALIST_TEST_DECK_BIN="$PWD/rust/player/target/release/kakalist"
+          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*OfflineDeckJourneyTest' --tests '*OfflineRestoreOrderingTest'
+          python3 - <<'PYDECK'
+          from pathlib import Path
+          from xml.etree.ElementTree import parse
+          p,=Path("desktopApp/build/test-results/jvmTest").glob("TEST-*OfflineDeckJourneyTest.xml")
+          s=parse(p).getroot()
+          assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["3","0","0","0"],s.attrib
+          assert "explicitCsvMappingSurvivesRestartWithoutSourceAndRejectsUnsafeReplacement" in {t.get("name","").removesuffix("[jvm]") for t in s.findall("testcase")}
+          p,=Path("desktopApp/build/test-results/jvmTest").glob("TEST-*OfflineRestoreOrderingTest.xml")
+          s=parse(p).getroot()
+          assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["2","0","0","0"],s.attrib
+          PYDECK
+      - name: Verify actual PlayerState and non-silent PCM on a private virtual audio device
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins iproute2 xvfb xauth
+          export KAKALIST_TEST_DECK_BIN="$PWD/rust/player/target/release/kakalist"
+          export KAKALIST_TEST_CLASSPATH="$RUNNER_TEMP/kakalist-isolated-jvm-classpath.txt"
+          ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" -I rust/player/scripts/desktop_session_classpath.gradle --no-configuration-cache --no-scan :desktopApp:writeOfflineSessionClasspath
+          rust/player/scripts/smoke_desktop_session.sh
+          rust/player/scripts/smoke_desktop_session.sh --full-app
+      - name: Verify IPv4-only local peer, keeping the mandatory dual-stack test separate
+        run: |
+          JAVA_TOOL_OPTIONS="-Djava.net.preferIPv4Stack=true" ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :shared:testServerWithoutReflection --tests '*LocalDeviceServerTest.acceptsLocalIpv4OnTheAvailableStackAndReleasesItsPort'
+      - name: Run the original desktop suites without a test-name filter
+        if: ${{ !cancelled() }}
+        run: |
+          # Mandatory aggregate, in addition to the unskippable targeted parity gates above.
+          # No account credentials, optional live-login flags or user data; no external scans.
+          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan --continue --max-workers=2 :shared:desktopTest :desktopApp:jvmTest

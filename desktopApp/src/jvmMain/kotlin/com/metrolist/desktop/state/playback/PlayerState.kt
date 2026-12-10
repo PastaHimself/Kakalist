@@ -69,6 +69,7 @@ import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.playback.DESKTOP_PRELOAD_MIN_POSITION_MS
 import com.metrolist.shared.playback.MusicPlayer
 import com.metrolist.shared.playback.MusicQueue
+import com.metrolist.shared.playback.RustQueueNative
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.playback.PLAYBACK_FORWARD_PRE_CACHE_COUNT
 import com.metrolist.shared.playback.PLAYBACK_PRE_CACHE_DELAY_MS
@@ -98,7 +99,6 @@ import com.metrolist.shared.playback.shouldPlayAfterSongChange
 import com.metrolist.shared.playback.shouldSkipAfterPlaybackFailure
 import com.metrolist.shared.playback.songsShareAlbum
 import com.metrolist.shared.playback.sponsorblock.observeSponsorBlockSkipping
-import com.metrolist.shared.scrobble.ScrobbleManager
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
@@ -197,7 +197,9 @@ internal fun localPlaybackResource(
     videoId: String,
     hints: ContentHints,
 ): PlaybackResource? {
-    val uri = validatedLocalMediaUrl(hints.endpointParams ?: videoId.takeIf { it.startsWith("file:") }) ?: return null
+    val uri = if (videoId.startsWith("local_rust_deck_")) {
+        com.metrolist.desktop.ui.screens.OfflineDeckFiles.uri(videoId) ?: return null
+    } else validatedLocalMediaUrl(hints.endpointParams ?: videoId.takeIf { it.startsWith("file:") }) ?: return null
     return PlaybackResource(
         videoId = videoId,
         url = uri,
@@ -443,6 +445,7 @@ object PlayerState {
     private val castNetworkAddresses = ::systemCastNetworkAddresses
     val castManager =
         JvmCastManager(
+            fcastLibraryPath = System.getenv("KAKALIST_RUST_FCAST_JNI_LIB"),
             scope = scope,
             discoveryFactory = { JmDnsCastDiscovery(castNetworkAddresses) },
             localAddresses = castNetworkAddresses,
@@ -801,7 +804,7 @@ object PlayerState {
             playbackCacheCapture = SongCacheManager::capturePlayback,
             playbackCompleteStream = SongCacheManager::openCapturedPlayback,
         )
-    val queue = MusicQueue()
+    val queue = RustQueueNative.create(System.getenv("KAKALIST_RUST_QUEUE_JNI_LIB"))
     internal val playbackConnected = MutableStateFlow(true)
     internal val desiredPlayback = MutableStateFlow(false)
     private val localQueueRemovalPlaybackIntents = mutableListOf<Pair<WeakReference<QueueRemoval>, Boolean>>()
@@ -1359,7 +1362,7 @@ object PlayerState {
             library.showAddToPlaylistSong = value
         }
 
-    internal val scrobbleManager = ScrobbleManager(scope)
+    internal val scrobbleManager = com.metrolist.shared.scrobble.RustScrobbleNative.manager(scope,System.getenv("KAKALIST_RUST_SCROBBLE_JNI_LIB"))
 
     internal fun updateCurrentTrack(
         newTrack: SongItem?,

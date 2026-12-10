@@ -309,6 +309,9 @@ val bundledLanguageTags =
         .sorted()
         .toList()
 
+val rustIosPlaylistOn = providers.gradleProperty("kakalistRustIosPlaylist").orNull?.toBooleanStrict() ?: false
+val rustIosPlaylistArchiveDir = providers.gradleProperty("kakalistRustIosLibDir").orNull
+
 kotlin {
     android {
         namespace = "com.metrolist.shared"
@@ -335,6 +338,28 @@ kotlin {
         iosArm64(),
         iosSimulatorArm64(),
     ).forEach { iosTarget ->
+        if (rustIosPlaylistOn) {
+            val directory=rustIosPlaylistArchiveDir?.let(::file) ?: error("Set kakalistRustIosLibDir to verified target archives")
+            val archive=directory.resolve("${iosTarget.name}/libkakalist_playlist_c.a")
+            require(archive.isFile) { "Missing Rust playlist archive for ${iosTarget.name}" }
+            val defTemplate = project.file("src/iosMain/cinterop/rustPlaylist.def")
+            val targetName = iosTarget.name
+            val includeDef = tasks.register<WriteProperties>("writeRustPlaylistDef" + targetName.replaceFirstChar { it.uppercase() }) {
+                inputs.file(defTemplate)
+                inputs.file(archive)
+                destinationFile.set(layout.buildDirectory.file("rust-playlist/" + targetName + "/rustPlaylist.def"))
+                defTemplate.readLines().filter { it.contains('=') }.forEach { line ->
+                    property(line.substringBefore('=').trim(), line.substringAfter('=').trim())
+                }
+                // Embed the platform archive in its klib; the app needs no separate -force_load or dylib.
+                property("staticLibraries", archive.name)
+                property("libraryPaths", archive.parentFile.absolutePath)
+            }
+            iosTarget.compilations.getByName("main").cinterops.create("rustPlaylist") {
+                definitionFile.set(includeDef.flatMap { it.destinationFile })
+                compilerOpts("-I"+rootProject.file("rust/player/capi/include").absolutePath)
+            }
+        }
         iosTarget.compilations.getByName("main").cinterops.create("playbackObservation") {
             definitionFile.set(project.file("src/iosMain/cinterop/playbackObservation.def"))
         }
@@ -352,6 +377,8 @@ kotlin {
     applyDefaultHierarchyTemplate()
 
     sourceSets {
+        getByName("iosMain").kotlin.srcDir(if(rustIosPlaylistOn)"src/rustPlaylistIosEnabled/kotlin" else "src/rustPlaylistIosDisabled/kotlin")
+        if(rustIosPlaylistOn)getByName("iosTest").kotlin.srcDir("src/rustPlaylistIosEnabledTest/kotlin")
         all {
             languageSettings.optIn("kotlin.RequiresOptIn")
             languageSettings.optIn("kotlin.ExperimentalStdlibApi")
@@ -1084,5 +1111,41 @@ tasks.register("verifyDesktopJarIntegrity") {
                 archive.getInputStream(entry).use { it.copyTo(OutputStream.nullOutputStream()) }
             }
         }
+    }
+}
+
+// Focused migration gate. This does not replace desktopTest or its independent device/network gates.
+tasks.register<Test>("rustPublicMediaTest") {
+    group = "verification"
+    description = "Exercises the Rust public audio bridge against the desktop FFmpeg playback runtime."
+    val desktop = tasks.named<Test>("desktopTest").get()
+    testClassesDirs = desktop.testClassesDirs
+    classpath = desktop.classpath
+    filter {
+        includeTestsMatching("com.metrolist.shared.playback.ffmpeg.DesktopPublicMediaTest")
+        includeTestsMatching("com.metrolist.shared.playlistimport.NativePlaylistFrameTest")
+    }
+}
+
+// Isolates JNI differential checks without replacing the full desktop verification suite.
+tasks.register<Test>("rustQueueParityTest") {
+    group = "verification"
+    val desktop = tasks.named<Test>("desktopTest").get()
+    testClassesDirs = desktop.testClassesDirs
+    classpath = desktop.classpath
+    filter { includeTestsMatching("com.metrolist.shared.playlistimport.RustOfflineSessionJourneyTest"); includeTestsMatching("com.metrolist.shared.playback.RustQueueParityTest"); includeTestsMatching("com.metrolist.shared.scrobble.RustScrobbleJourneyTest"); includeTestsMatching("com.metrolist.shared.listentogether.RustRoomJourneyTest"); includeTestsMatching("com.metrolist.shared.cast.RustFcastJourneyTest") }
+}
+
+// Uses an isolated test JVM because the real runtime deliberately refuses switching loaded JNI libraries.
+tasks.register<Test>("rustBundledQueueTest") {
+    group = "verification"
+    val desktop = tasks.named<Test>("desktopTest").get()
+    testClassesDirs = desktop.testClassesDirs
+    classpath = desktop.classpath
+    filter { includeTestsMatching("com.metrolist.shared.playback.RustBundledQueueTest") }
+    providers.environmentVariable("KAKALIST_TEST_PLAYLIST_JNI").orNull?.let { library ->
+        require(file(library).isFile)
+        systemProperty("java.library.path", file(library).parentFile.absolutePath)
+        systemProperty("kakalist.test.bundled.jni", "true")
     }
 }

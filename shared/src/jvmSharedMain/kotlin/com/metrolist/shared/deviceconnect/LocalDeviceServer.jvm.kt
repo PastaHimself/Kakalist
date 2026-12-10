@@ -27,6 +27,27 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import java.net.Inet6Address
+import java.net.NetworkInterface
+import java.net.SocketException
+
+// A dual-stack wildcard is preferred. The IPv4 wildcard is the original IPv4 listener's equivalent
+// on a JVM/kernel with no IPv6 addresses; do not retry failed binds or change peer admission.
+internal fun deviceConnectWildcardHost(): String {
+    return try {
+        if (System.getProperty("java.net.preferIPv4Stack").equals("true", ignoreCase = true)) return "0.0.0.0"
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "::"
+        while (interfaces.hasMoreElements()) {
+            val addresses = interfaces.nextElement().inetAddresses
+            while (addresses.hasMoreElements()) if (addresses.nextElement() is Inet6Address) return "::"
+        }
+        "0.0.0.0"
+    } catch (_: SocketException) {
+        "::" // Capability unknown: preserve the original choice and its errors.
+    } catch (_: SecurityException) {
+        "::"
+    }
+}
 
 actual class LocalDeviceServer {
     private val lock = Any()
@@ -72,7 +93,7 @@ actual class LocalDeviceServer {
         val server =
             embeddedServer(CIO, config) {
                 connector {
-                    host = "::"
+                    host = deviceConnectWildcardHost()
                     this.port = port
                 }
             }

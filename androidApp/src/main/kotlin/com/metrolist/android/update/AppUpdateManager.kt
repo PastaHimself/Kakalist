@@ -25,6 +25,7 @@ import com.metrolist.shared.generated.resources.updates_notification_text
 import com.metrolist.shared.generated.resources.updates_notification_title
 import com.metrolist.shared.network.sharedOkHttpClient
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.update.ForkUpdatePolicy
 import com.metrolist.shared.update.NIGHTLY_TAG
 import com.metrolist.shared.update.ReleaseVersion
 import com.metrolist.shared.update.checkNightly
@@ -130,8 +131,9 @@ enum class UpdateFailure { CHECK, NO_APK, DOWNLOAD, DIGEST, INSTALL }
 
 object AppUpdateManager {
     const val CHANNEL_ID = "updates"
-    private const val RELEASES_URL = "https://api.github.com/repos/MetrolistGroup/Metrolist/releases?per_page=50"
-    private const val NIGHTLY_RELEASE_URL = "https://api.github.com/repos/MetrolistGroup/Metrolist/releases/tags/$NIGHTLY_TAG"
+    val enabled: Boolean get() = BuildConfig.UPDATER_ENABLED && ForkUpdatePolicy.enabled
+    private val releasesUrl: String get() = "${requireNotNull(ForkUpdatePolicy.source).apiBase}/releases?per_page=50"
+    private val nightlyReleaseUrl: String get() = "${requireNotNull(ForkUpdatePolicy.source).apiBase}/releases/tags/$NIGHTLY_TAG"
     private const val NOTIFICATION_ID = 1400
     private const val INSTALL_RESULT_NOTIFICATION_ID = 1401
     private const val INSTALL_PROMPT_NOTIFICATION_ID = 1402
@@ -140,10 +142,7 @@ object AppUpdateManager {
 
     val currentVersion: String = BuildConfig.VERSION_NAME
 
-    private val client =
-        sharedOkHttpClient
-            .newBuilder()
-            .build()
+    private val client by lazy { sharedOkHttpClient.newBuilder().build() }
     private val json = Json { ignoreUnknownKeys = true }
     private val mutableState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     private val mutableReleases = MutableStateFlow<List<GitHubRelease>>(emptyList())
@@ -167,6 +166,7 @@ object AppUpdateManager {
     private fun nextAttemptToken(): String = UUID.randomUUID().toString().also { currentAttemptToken = it }
 
     fun ensureNotificationChannel(context: Context) {
+        if (!enabled) return
         NotificationManagerCompat.from(context).createNotificationChannel(
             NotificationChannelCompat
                 .Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_DEFAULT)
@@ -180,6 +180,7 @@ object AppUpdateManager {
         errorMessage: String,
         attemptToken: String? = null,
     ) {
+        if (!enabled) return
         val detail = errorMessage.trim().takeIf { it.isNotEmpty() } ?: return
         if (autoInstallRunning.get()) return
         val current = mutableState.value
@@ -216,7 +217,7 @@ object AppUpdateManager {
         context: Context,
         networkEnabled: Boolean,
     ): GitHubRelease? {
-        if (!BuildConfig.UPDATER_ENABLED) return null
+        if (!enabled) return null
         if (Settings.shared.updateCacheSource != CACHE_SOURCE) {
             Settings.shared.updateCacheSource = CACHE_SOURCE
             Settings.shared.lastUpdateCheckAttemptTimestamp = 0L
@@ -252,7 +253,7 @@ object AppUpdateManager {
     suspend fun loadReleaseHistory() =
         withContext(Dispatchers.IO) {
             operationMutex.withLock {
-                if (mutableReleases.value.isEmpty()) mutableReleases.value = cachedReleases()
+                if (enabled && mutableReleases.value.isEmpty()) mutableReleases.value = cachedReleases()
             }
         }
 
@@ -264,7 +265,7 @@ object AppUpdateManager {
     ): GitHubRelease? =
         withContext(Dispatchers.IO) {
             operationMutex.withLock {
-                if (!BuildConfig.UPDATER_ENABLED) return@withLock null
+                if (!enabled) return@withLock null
                 val active = mutableState.value
                 when (active) {
                     is AppUpdateState.Downloading -> {
@@ -297,7 +298,7 @@ object AppUpdateManager {
                     val request =
                         Request
                             .Builder()
-                            .url(RELEASES_URL)
+                            .url(releasesUrl)
                             .header("Accept", "application/vnd.github+json")
                             .header("X-GitHub-Api-Version", "2022-11-28")
                             .header("User-Agent", "Metrolist/${BuildConfig.VERSION_NAME}")
@@ -352,6 +353,7 @@ object AppUpdateManager {
         crashRecovery: Boolean = false,
         skipVerification: Boolean = false,
     ) {
+        if (!enabled) return
         if (!downloadOnce(context, release, crashRecovery, skipVerification) || !release.isNightly) return
         // A nightly rebuilt after the check replaced its asset. The fresh digest still comes from the GitHub API,
         // and the signing-key check still applies to the new package.
@@ -365,7 +367,7 @@ object AppUpdateManager {
         val request =
             Request
                 .Builder()
-                .url(NIGHTLY_RELEASE_URL)
+                .url(nightlyReleaseUrl)
                 .header("Accept", "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", "2022-11-28")
                 .header("User-Agent", "Metrolist/${BuildConfig.VERSION_NAME}")
@@ -481,9 +483,8 @@ object AppUpdateManager {
         context: Context,
         crashRecovery: Boolean = false,
     ): Boolean =
-        installMethod(crashRecovery) != UpdateInstallMethod.SYSTEM ||
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-            context.packageManager.canRequestPackageInstalls()
+        enabled && (installMethod(crashRecovery) != UpdateInstallMethod.SYSTEM ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls())
 
     fun installMethod(crashRecovery: Boolean = false): UpdateInstallMethod {
         val method =
@@ -497,6 +498,7 @@ object AppUpdateManager {
         context: Context,
         method: UpdateInstallMethod,
     ): PrivilegedAccess {
+        if (!enabled) return PrivilegedAccess.UNAVAILABLE
         val access = PrivilegedInstaller.requestAccess(method)
         if (access != PrivilegedAccess.GRANTED) return access
         Settings.shared.updateInstallMethod = method.name
@@ -508,7 +510,7 @@ object AppUpdateManager {
 
     /** True when an update can install with no prompt: through root or Shizuku, or on Android 12+ when Metrolist may install apps and owns its updates. */
     fun canInstallWithoutPrompt(context: Context): Boolean =
-        when (installMethod()) {
+        enabled && when (installMethod()) {
             UpdateInstallMethod.ROOT -> {
                 true
             }
@@ -542,7 +544,7 @@ object AppUpdateManager {
         playbackActive: Flow<Boolean>,
     ) {
         // After a failed install (root revoked, Shizuku stopped) wait for the next launch instead of retrying hourly.
-        if (autoInstallFailed || !Settings.shared.autoInstallUpdates || !canInstallWithoutPrompt(context)) return
+        if (!enabled || autoInstallFailed || !Settings.shared.autoInstallUpdates || !canInstallWithoutPrompt(context)) return
         if (!autoInstallRunning.compareAndSet(false, true)) return
         try {
             backgroundUpdateKey = release.updateKey
@@ -570,6 +572,7 @@ object AppUpdateManager {
         crashRecovery: Boolean = false,
     ): Boolean =
         withContext(Dispatchers.IO) {
+            if (!enabled) return@withContext false
             nextAttemptToken()
             cancelInstallPromptNotification(context)
             cancelInstallResultNotification(context)
@@ -643,6 +646,7 @@ object AppUpdateManager {
         sessionId: Int = -1,
         crashRecovery: Boolean = false,
     ): Boolean {
+        if (!enabled) return false
         if (isStaleSession(sessionId)) return true
         val foreground = foregroundActivityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
         if (foreground != null && runCatching { foreground.startActivity(confirm) }.isSuccess) {
@@ -899,7 +903,7 @@ object AppUpdateManager {
     }
 
     fun pendingReleaseForInstalledVersion(): GitHubRelease? =
-        runCatching { json.decodeFromString<GitHubRelease>(Settings.shared.pendingUpdateReleaseJson) }
+        if (!enabled) null else runCatching { json.decodeFromString<GitHubRelease>(Settings.shared.pendingUpdateReleaseJson) }
             .getOrNull()
             ?.takeIf { it.version == BuildConfig.VERSION_NAME.removePrefix("v") }
 
@@ -932,7 +936,7 @@ object AppUpdateManager {
             .getOrDefault(emptyList())
 
     fun releaseForInstalledVersion(): GitHubRelease? =
-        mutableReleases.value.firstOrNull { it.version == BuildConfig.VERSION_NAME.removePrefix("v") }
+        if (!enabled) null else mutableReleases.value.firstOrNull { it.version == BuildConfig.VERSION_NAME.removePrefix("v") }
 
     private suspend fun notifyAvailable(
         context: Context,

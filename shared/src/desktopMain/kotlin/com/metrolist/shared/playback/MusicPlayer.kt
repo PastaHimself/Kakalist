@@ -78,7 +78,7 @@ import kotlin.time.TimeSource
 class MusicPlayer(
     private val playbackCacheCapture: (PlaybackResource) -> DirectPlaybackCache.Capture? = { null },
     private val playbackCompleteStream: (PlaybackResource) -> CapturedPlaybackStream? = { null },
-    private val mediaHttpClient: OkHttpClient = directMediaHttpClient,
+    private val mediaHttpClient: OkHttpClient = com.metrolist.shared.playback.ffmpeg.DesktopPublicMedia.configured(directMediaHttpClient),
     private val rendererFactory: (Int, Int, Any?) -> AudioRenderer = ::AudioRenderer,
 ) {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())

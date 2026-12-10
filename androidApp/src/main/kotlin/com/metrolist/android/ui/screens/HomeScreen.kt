@@ -7,6 +7,7 @@
 
 package com.metrolist.android.ui.screens
 
+import com.metrolist.shared.ui.screens.KakalistHomeMasthead
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -104,6 +105,7 @@ import com.metrolist.shared.ui.localizedYouTubeRequestError
 import com.metrolist.shared.ui.navigation.LocalRootContentActive
 import com.metrolist.shared.ui.screens.HomeContent
 import com.metrolist.shared.ui.screens.HomeShelf
+import com.metrolist.shared.ui.components.images.StaticFeedArtwork
 import com.metrolist.shared.ui.screens.homeContentText
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -152,17 +154,28 @@ fun HomeScreen(
     val isPlaying = playerConnection?.isPlaying?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
     val database: MusicDatabase = koinInject()
     val scope = rememberCoroutineScope()
-    val networkState by PlaybackNetworkStateStore.state.collectAsStateWithLifecycle()
-    val cachedSongIds by remember(database) {
-        database
-            .dao()
-            .cachedAudioIds()
-            .map { it.toSet() }
-            .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = emptySet())
-    val isOffline = !networkState.connected
-    val isHomeItemEnabled: (YTItem) -> Boolean = { item ->
-        !isOffline || item.isAvailableOffline(cachedSongIds)
+    val isTv = LocalIsTv.current
+    val isOffline = if (isTv) {
+        val networkState by PlaybackNetworkStateStore.state.collectAsStateWithLifecycle()
+        !networkState.connected
+    } else {
+        val offline by remember {
+            PlaybackNetworkStateStore.state.map { !it.connected }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = !PlaybackNetworkStateStore.current.connected)
+        offline
+    }
+    val cachedSongIds = if (isTv) {
+        val ids by remember(database) { database.dao().cachedAudioIds().map { it.toSet() }.distinctUntilChanged() }
+            .collectAsStateWithLifecycle(initialValue = emptySet())
+        ids
+    } else androidx.compose.runtime.key(database, isOffline) {
+        // Never reuse prior availability after connectivity changes on handset.
+        val ids by remember(database, isOffline) { homeOfflineIds(isOffline) { database.dao().cachedAudioIds() } }
+            .collectAsStateWithLifecycle(initialValue = emptySet())
+        ids
+    }
+    val isHomeItemEnabled: (YTItem) -> Boolean = remember(isOffline, cachedSongIds) {
+        { item -> !isOffline || item.isAvailableOffline(cachedSongIds) }
     }
 
     val listState = rememberLazyListState()
@@ -182,7 +195,6 @@ fun HomeScreen(
     val authManager = remember { AuthManager() }
     var isRefreshing by remember { mutableStateOf(false) }
     val showTopRefreshIndicator = isRefreshing || uiState.isRefreshing
-    val isTv = LocalIsTv.current
     var showFloatingActions by remember { mutableStateOf(true) }
     val fabNestedScrollConnection =
         remember {
@@ -289,7 +301,20 @@ fun HomeScreen(
                         startupPresentation?.homeLaidOut = true
                     }.focusGroup()
                     .focusRestorer(),
+            editorialHome = !isTv,
+            afterFirstShelf = if (isTv || uiState.showLoadingPlaceholder || isOffline && uiState.hasNoHomeContent() || !isOffline && uiState.error != null) null else ({
+                item(key = "wrapped_card") {
+                    WrappedHomeCard(
+                        onClick = onNavigateToWrapped,
+                        onDismissed = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+                        compact = true,
+                    )
+                }
+            }),
             header = { horizontalShelves ->
+                if (!isTv) item(key = "kakalist_home_masthead") {
+                    KakalistHomeMasthead(onLibrary = { onNavigateToLibrary(null) })
+                }
                 if (isTv) {
                     item(key = "tv_refresh") {
                         Button(
@@ -349,7 +374,7 @@ fun HomeScreen(
                                 modifier = Modifier.padding(top = 1.dp),
                             )
                         }
-                        item(key = "wrapped_card") {
+                        if (isTv) item(key = "wrapped_card") {
                             WrappedHomeCard(
                                 onClick = onNavigateToWrapped,
                                 onDismissed = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
@@ -385,10 +410,10 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                homeContent()
+                if (isTv) homeContent() else StaticFeedArtwork(homeContent)
             }
         } else {
-            homeContent()
+            if (isTv) homeContent() else StaticFeedArtwork(homeContent)
         }
 
         if (!isTv) {

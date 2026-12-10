@@ -1,5 +1,6 @@
 package com.metrolist.android.ui.player
 
+import com.metrolist.shared.ui.design.expressive.components.MiniPlayerFinish
 import android.Manifest
 import android.app.Activity
 import android.app.SearchManager
@@ -99,6 +100,11 @@ class AndroidPlayerPlatform(
     override val supportsPictureInPicture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
     override val supportsVideoPlayback = true
     override val supportsCasting = true
+    override val playerShelfFinish = if (activity?.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == false) {
+        MiniPlayerFinish.GLASS
+    } else {
+        MiniPlayerFinish.SOLID_GLASS
+    }
 
     @Composable
     override fun isListenTogetherGuest(): Boolean {

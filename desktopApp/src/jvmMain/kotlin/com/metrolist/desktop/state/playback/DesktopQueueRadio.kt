@@ -96,7 +96,9 @@ internal class DesktopQueueRadio(
             if (playImmediately && queue.currentIndex.value + 1 < queue.items.value.size) {
                 return@withLock queue.getNext()?.also { onQueueChanged() }
             }
-            if (seed.id.isBlank()) return@withLock null
+            // A private local snapshot ID is never a YouTube recommendation seed.
+            // Existing next entries may still advance above; do not append a remote queue.
+            if (seed.id.isBlank() || (seed.isLocal && seed.id.startsWith("local_rust_deck_"))) return@withLock null
             try {
                 // Continuations and the buffer belong to the mode that fetched them.
                 if (radioClassicMode != classic) {
