@@ -233,6 +233,8 @@ Auto playback requests keep their resolved metadata until the session applies th
 
 The **Search song playback** setting picks what plays for a song chosen from Android Auto search: the full result queue, only the selected song, or a delayed radio mix. Single-song stamps the coordinator queue session so bootstrap and autoload skip it. Radio starts a mix from the committed playback song once playing. The mode travels in the request gate and applies only when that request installs a queue; rejected or intercepted selections arm nothing, and a newer selection cancels a pending waiter.
 
+The **Voice search name conflicts** setting decides whether a name matching both a song and an artist starts the song or the artist's songs.
+
 The YouTube playlists folder reads saved remote playlists without a network request while offline. If an online listing fails before returning anything, it falls back to stored playlists; a successful empty listing stays empty.
 
 Android voice playlist requests skip unavailable or blocked songs and page until a playable occurrence is found or the cursor ends, keeping duplicates and the unfiltered cursor.
@@ -275,7 +277,7 @@ Deleting a synced search-history entry refreshes the list. The session ignores s
 
 ## Library, playlists and artists
 
-Library filter chips are Tracks, Playlists, Artists, Albums and Podcasts. A saved Owned selection opens Playlists. Episodes, Channels and Downloaded are podcast subfilters. Tracks combines saved local and synced songs, liked songs and songs in saved or local playlists, with each song listed once. Library sync loads missing saved-playlist contents even without downloads. Cache-only tracks, unsaved remote playlists, automatic history and download collections, podcast episodes and collection shortcuts do not add songs to Tracks. Playlist subtitles show the known song count before the author and omit unknown counts.
+Library filter chips are Tracks, Playlists, Artists, Albums, Podcasts, Downloaded and Liked. Downloaded shows completed music downloads, including songs that are not saved to the library. Liked shows currently liked songs. Both filters support library search, playback, sorting and a saved list/grid preference. A saved Owned selection opens Playlists. Within Podcasts, Episodes, Channels and Downloaded are subfilters. Tracks combines saved local and synced songs, liked songs and songs in saved or local playlists, with each song listed once. Library sync loads missing saved-playlist contents even without downloads. Cache-only tracks, unsaved remote playlists, automatic history and download collections, podcast episodes and collection shortcuts do not add songs to Tracks. Playlist subtitles show the known song count before the author and omit unknown counts.
 
 Library observes database changes only while Library or a history playlist is visible and the host lifecycle is started. Returning to Library reloads saved items and aggregates. Opening or playing a history playlist refreshes its period first.
 

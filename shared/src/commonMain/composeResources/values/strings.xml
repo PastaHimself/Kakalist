@@ -174,6 +174,8 @@
     <string name="download_resume_all">Resume all</string>
     <!-- Translators: Imperative action label for cancel all in the downloads. -->
     <string name="download_cancel_all">Cancel all</string>
+    <!-- Translators: Confirmation before canceling every download in the queue. Completed downloads are kept. -->
+    <string name="download_cancel_all_confirmation">Cancel all queued downloads? Completed downloads will be kept.</string>
     <!-- Translators: Empty-state message shown on the downloads screen when nothing is downloading. -->
     <string name="downloads_empty">No downloads in progress</string>
     <!-- Translators: Empty-state guidance shown on the downloads screen when nothing is downloading. -->
@@ -564,10 +566,6 @@
     <string name="clear_image_cache">Clear image cache</string>
     <!-- Translators: Option or section label for max song cache size in the settings. -->
     <string name="max_song_cache_size">Max song cache size</string>
-    <!-- Translators: Switch label in the song cache settings for fetching the whole song as soon as it starts playing. -->
-    <string name="cache_whole_song_while_playing">Cache whole song while playing</string>
-    <!-- Translators: Description beneath the switch that fetches the whole song while it plays. -->
-    <string name="cache_whole_song_while_playing_desc">Fetches the rest of a streamed song right away instead of only buffering ahead. Uses more data.</string>
     <!-- Translators: Imperative action label for clear song cache in the settings. -->
     <string name="clear_song_cache">Clear song cache</string>
     <!-- Translators: Option or section label for location in the storage settings. -->
@@ -1356,6 +1354,14 @@
     <string name="android_auto_templates">Driver-focused car screens</string>
     <!-- Translators: Description of the Android Auto templates switch. -->
     <string name="android_auto_templates_desc">Show home sections and a full playback screen in Android Auto. Turn off to use the standard media browser. Reconnect your phone to apply.</string>
+    <!-- Translators: Title of the Android Auto setting for voice queries that match both a song title and an artist name. -->
+    <string name="android_auto_voice_search_name_conflict">Voice search name conflicts</string>
+    <!-- Translators: Description text beneath the voice search name conflict option in the Android Auto settings. -->
+    <string name="android_auto_voice_search_name_conflict_desc">Choose whether a name that matches both a song and an artist starts the song or the artist's songs.</string>
+    <!-- Translators: Option label for preferring the song title when a voice query matches both a song and an artist. -->
+    <string name="android_auto_voice_search_prefer_song">Prefer song</string>
+    <!-- Translators: Option label for preferring the artist when a voice query matches both a song and an artist. -->
+    <string name="android_auto_voice_search_prefer_artist">Prefer artist</string>
     <!-- Translators: Label for my top 100 in the multiple app screens. -->
     <string name="my_top_100">My top 100</string>
     <!-- Translators: Confirmation message about uploaded playlist name in the multiple app screens. -->

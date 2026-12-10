@@ -25,6 +25,7 @@ import com.metrolist.shared.constants.AndroidAutoPinnedPlaylistPlaybackModeKey
 import com.metrolist.shared.constants.AndroidAutoPinnedPlaylistsJsonKey
 import com.metrolist.shared.constants.AndroidAutoSongPlaybackModeKey
 import com.metrolist.shared.constants.AndroidAutoTargetPlaylistKey
+import com.metrolist.shared.constants.AndroidAutoVoiceSearchNameConflictKey
 import com.metrolist.shared.constants.AndroidCustomFontFileKey
 import com.metrolist.shared.constants.AndroidCustomFontNameKey
 import com.metrolist.shared.constants.AndroidLastStorageAuditKey
@@ -42,6 +43,7 @@ import com.metrolist.shared.constants.AppleMusicArtistVideoResolutionKey
 import com.metrolist.shared.constants.AppleMusicArtistVideosKey
 import com.metrolist.shared.constants.ArtistNameAliasesJsonKey
 import com.metrolist.shared.constants.AudioBoostDbKey
+import com.metrolist.shared.constants.AudioOffloadFailedBuildKey
 import com.metrolist.shared.constants.AudioTrackPlaybackParamsKey
 import com.metrolist.shared.constants.AutoBackupEnabledKey
 import com.metrolist.shared.constants.AutoBackupFrequencyKey
@@ -52,7 +54,6 @@ import com.metrolist.shared.constants.BlockAiSlopArtistsKey
 import com.metrolist.shared.constants.BlockedArtistsUndoHintShownKey
 import com.metrolist.shared.constants.BlockedSongsUndoHintShownKey
 import com.metrolist.shared.constants.BlockedUsersUndoHintShownKey
-import com.metrolist.shared.constants.CacheWholeSongWhilePlayingKey
 import com.metrolist.shared.constants.CachedCollectionSortDirectionKey
 import com.metrolist.shared.constants.CachedCollectionSortKey
 import com.metrolist.shared.constants.CachedSongsCustomOrderKey
@@ -523,6 +524,10 @@ class Settings(
         AndroidAutoSongPlaybackModeKey,
         AutomotiveSongPlaybackMode.QUEUE,
     )
+    var androidAutoVoiceSearchNameConflict by preference(
+        AndroidAutoVoiceSearchNameConflictKey,
+        AutomotiveVoiceSearchNameConflict.PREFER_SONG,
+    )
     var carLightsEnabled by preference(CarLightsEnabledKey, false)
     var carLightsAutoConnect by preference(CarLightsAutoConnectKey, true)
     var carLightsDeviceAddress by preference(CarLightsDeviceAddressKey, "")
@@ -534,6 +539,7 @@ class Settings(
     var crossfadeEnabled by preference(false)
     var crossfadeDuration by preference(10f)
     var crossfadeGapless by preference(true)
+    var audioOffloadFailedBuild by preference(AudioOffloadFailedBuildKey, "")
     var sponsorBlockEnabled by preference(SponsorBlockEnabledKey, false)
     var skipSilence by preference(false)
     var skipSilenceInstant by preference(false)
@@ -673,9 +679,8 @@ class Settings(
     var showUploadedPlaylist by preference(true)
     var showCachedPlaylist by preference(true)
 
-    var songCacheEnabled by preference(false)
+    var songCacheEnabled by preference(true)
     var maxSongCacheSize by preference(1024)
-    var cacheWholeSongWhilePlaying by preference(CacheWholeSongWhilePlayingKey, true)
     var maxImageCacheSize by preference(512)
     var audioCacheLocation by preference("INTERNAL")
     var downloadLocation by preference("INTERNAL")
@@ -1492,6 +1497,7 @@ class Settings(
                     DownloadQueueJsonKey,
                     CarLightsDeviceAddressKey,
                     CarLightsDeviceNameKey,
+                    AudioOffloadFailedBuildKey,
                     "knownUploadIdsJson",
                     "hasNewUploads",
                     "desktopOnboardingComplete",
@@ -1580,6 +1586,7 @@ internal val retiredPortableSettingTypes =
         "lastFmArtistAvatarsJson" to SettingType.STRING,
         "enableMusicVideos" to SettingType.BOOLEAN,
         "autoPlayMusicVideos" to SettingType.BOOLEAN,
+        "cacheWholeSongWhilePlaying" to SettingType.BOOLEAN,
         "pureBlack" to SettingType.BOOLEAN,
         "desktopSidebarExpanded" to SettingType.BOOLEAN,
         "discordRpcActivityType" to SettingType.STRING,

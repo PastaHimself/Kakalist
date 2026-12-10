@@ -238,6 +238,14 @@ internal fun MobileLibrary(
                 LibraryFilterType.PODCASTS -> {
                     LibraryFilter.PODCASTS
                 }
+
+                LibraryFilterType.DOWNLOADED -> {
+                    LibraryFilter.DOWNLOADED
+                }
+
+                LibraryFilterType.LIKED -> {
+                    LibraryFilter.LIKED
+                }
             },
         )
     }
@@ -285,6 +293,7 @@ internal fun MobileLibrary(
                 text = libraryContentText(),
                 items = uiState.items,
                 albumItems = uiState.albums,
+                downloadedItems = uiState.downloadedSongs,
                 searchQuery = searchQuery,
                 isSearchOpen = isSearchOpen,
                 onSearchQueryChange = { searchQuery = it },
@@ -314,6 +323,8 @@ internal fun MobileLibrary(
                             LibraryFilter.ARTISTS -> LibraryFilterType.ARTISTS
                             LibraryFilter.ALBUMS -> LibraryFilterType.ALBUMS
                             LibraryFilter.PODCASTS -> LibraryFilterType.PODCASTS
+                            LibraryFilter.DOWNLOADED -> LibraryFilterType.DOWNLOADED
+                            LibraryFilter.LIKED -> LibraryFilterType.LIKED
                         }
                 },
                 onGridViewChange = {
