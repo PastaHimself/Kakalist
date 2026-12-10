@@ -22,3 +22,7 @@ wgpu = { version = "=25.0.2", default-features = false, features = ["dx12","wgsl
 [features]
 default = []
 fixture-search = []
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Existing accessibility dependency, pinned; no additional provider or network service.
+zbus = "=5.19.0"

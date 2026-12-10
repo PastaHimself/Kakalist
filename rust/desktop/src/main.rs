@@ -3,6 +3,8 @@ mod audio;
 mod decode;
 mod discovery;
 mod mapper;
+#[cfg(target_os = "linux")]
+mod media_keys;
 use audio::Player;
 use eframe::egui;
 use kakalist_player::{
@@ -27,6 +29,8 @@ struct App {
     export_path: Option<String>,
     discovery: discovery::Discovery,
     public: bool,
+    #[cfg(target_os = "linux")]
+    media: Option<media_keys::Bus>,
 }
 type R<T> = Result<T, String>;
 impl App {
@@ -47,6 +51,8 @@ impl App {
             export_path: None,
             discovery: discovery::Discovery::new(),
             public: false,
+            #[cfg(target_os = "linux")]
+            media: None,
         };
         if let Err(e) = a.reload(None) {
             a.message = e;
@@ -248,6 +254,27 @@ impl App {
             self.public = true;
             return;
         }
+        #[cfg(target_os = "linux")]
+        if u.button(if self.media.is_some() {
+            "Disable system media controls [F10]"
+        } else {
+            "Allow system media controls this visit [F10]"
+        })
+        .clicked()
+            || u.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F10))
+        {
+            if self.media.take().is_some() {
+                self.message = "System controls disabled.".into()
+            } else {
+                match media_keys::Bus::open() {
+                    Ok(bus) => {
+                        self.media = Some(bus);
+                        self.message = "System controls active for this visit.".into()
+                    }
+                    Err(e) => self.message = e,
+                }
+            }
+        }
         u.heading("Kakalist Offline");
         u.label("Local playlists • native WAV / FLAC / Vorbis • no sign-in");
         u.horizontal(|u| {
@@ -417,6 +444,12 @@ impl eframe::App for App {
                     self.player.take();
                     self.message = e;
                 }
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(bus) = self.media.as_ref() {
+            if let Err(e) = bus.update(&mut self.player) {
+                self.message = e;
             }
         }
         self.discovery.poll();

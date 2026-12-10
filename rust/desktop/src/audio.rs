@@ -17,6 +17,8 @@ type DecodeJob = (
     mpsc::Receiver<R<Prepared>>,
 );
 pub struct Player {
+    #[cfg(target_os = "linux")]
+    identity: u64,
     session: ApplicationSessionV1,
     sink: Sink,
     stream: OutputStream,
@@ -30,6 +32,11 @@ impl Player {
         stream.log_on_drop(false);
         let sink = Sink::connect_new(stream.mixer());
         let mut p = Self {
+            #[cfg(target_os = "linux")]
+            identity: {
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            },
             session,
             sink,
             stream,
@@ -158,6 +165,26 @@ impl Player {
             self.observe()?;
         }
         self.session.flush().map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "linux")]
+    pub fn remote_view(&self) -> crate::media_keys::View {
+        crate::media_keys::View {
+            token: self.identity,
+            generation: self.session.generation(),
+            index: self.session.index(),
+            count: self.session.count(),
+            ready: self.ready,
+            playing: self.ready && !self.sink.is_paused(),
+            position: (self.session.position() as i64).saturating_mul(1000),
+            duration: (self.session.duration() as i64).saturating_mul(1000),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub fn jump(&mut self, step: i32) -> R<()> {
+        if self.ready && self.session.jump(step) {
+            self.load()?;
+        }
+        Ok(())
     }
     pub fn label(&self) -> String {
         format!(

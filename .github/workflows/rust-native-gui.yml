@@ -67,6 +67,9 @@ jobs:
       - name: Actual Linux window controls, independent PCM, private two-process resume
         if: runner.os == 'Linux'
         run: rust/desktop/scripts/linux_window.sh "$KAKALIST_PACKED_GUI"
+      - name: Drive Linux desktop controls from a separate client on a private session bus
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- rust/desktop/scripts/linux_window.sh "$KAKALIST_PACKED_GUI" --media
       - name: Open the same isolated profile in historic, candidate and historic GUI processes
         if: runner.os == 'Linux'
         shell: bash

@@ -25,5 +25,5 @@ if ! PULSE_SERVER="unix:$root/server" pactl list short sinks | grep -q kakalist_
 fi
 PULSE_SERVER="unix:$root/server" parec --device=kakalist_fixture.monitor --rate=48000 --channels=1 --format=s16le --latency-msec=30 --process-time-msec=10 --raw > "$root/capture.pcm" & capture=$!
 args=("$here/linux_window.py" "$exe" "$root")
-if [[ $# != 1 ]]; then [[ $# == 3 && $2 == --compat ]]; args=("$here/profile_rollback.py" "$exe" "$root" "$(realpath "$3")"); fi
+if [[ $# == 2 && $2 == --media ]]; then args=("$here/media_window.py" "$exe" "$root"); elif [[ $# != 1 ]]; then [[ $# == 3 && $2 == --compat ]]; args=("$here/profile_rollback.py" "$exe" "$root" "$(realpath "$3")"); fi
 env -u KAKALIST_LIBRARY_DIR HOME="$root/home" XDG_RUNTIME_DIR="$root/run" XDG_DATA_HOME="$root/data" XDG_CONFIG_HOME="$root/config" XDG_CACHE_HOME="$root/cache" PULSE_SERVER="unix:$root/server" ALSA_CONFIG_PATH="$root/asound.conf" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 "${args[@]}"
