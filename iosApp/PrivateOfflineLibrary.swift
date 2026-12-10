@@ -20,6 +20,16 @@ enum PrivateOfflineFiles {
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
         }
         var props = URLResourceValues(); props.isExcludedFromBackup = true; try root.setResourceValues(props)
+        let existing = try fm.contentsOfDirectory(at: media, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard existing.count < 512 else { throw Failure.invalid }
+        var alreadyStored = 0
+        for item in existing {
+            let attributes = try item.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+            guard attributes.isRegularFile == true, attributes.isSymbolicLink != true,
+                  let bytes = attributes.fileSize, bytes >= 0, bytes <= 128 * 1024 * 1024 - alreadyStored
+                else { throw Failure.invalid }
+            alreadyStored += bytes
+        }
         var names = [String](), made = [URL](), total = 0
         func privateTemp() throws -> URL {
             let url = media.appendingPathComponent(UUID().uuidString + ".stage")
@@ -47,13 +57,18 @@ enum PrivateOfflineFiles {
                 try out.synchronize()
                 let name = hash.finalize().map { String(format: "%02x", $0) }.joined() + ".wav"
                 let target = media.appendingPathComponent(name)
-                if !fm.fileExists(atPath: target.path) { try fm.moveItem(at: tmp, to: target); made.append(target) }
+                if !fm.fileExists(atPath: target.path) {
+                    guard size <= 128 * 1024 * 1024 - alreadyStored, existing.count + made.count + 2 <= 512 else { throw Failure.invalid }
+                    try fm.moveItem(at: tmp, to: target); made.append(target); alreadyStored += size
+                }
                 names.append(name)
             }
             let manifest = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() + ".m3u"
             let tmp = try privateTemp(); defer { try? fm.removeItem(at: tmp) }
             let output = try FileHandle(forWritingTo: tmp); defer { try? output.close() }
-            try output.write(contentsOf: Data((names.joined(separator: "\n")+"\n").utf8)); try output.synchronize()
+            let payload = Data((names.joined(separator: "\n")+"\n").utf8)
+            guard payload.count <= 128 * 1024 * 1024 - alreadyStored else { throw Failure.invalid }
+            try output.write(contentsOf: payload); try output.synchronize()
             try fm.moveItem(at: tmp, to: media.appendingPathComponent(manifest))
             return manifest
         } catch {
@@ -71,8 +86,11 @@ struct PrivateOfflineLibraryView: View {
         VStack(spacing: 16) {
             Text("Private offline music").font(.headline)
             Text(note)
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                Text(IosRustOfflineBridge.shared.status).font(.subheadline)
+            }
             Button("Copy WAV files and play") { picking = true }.disabled(busy)
-            Button("Resume saved queue") { IosRustOfflineBridge.shared.resume(); dismiss() }.disabled(busy)
+            Button("Resume saved queue") { IosRustOfflineBridge.shared.resume(); note = "The saved queue keeps its last confirmed pause state." }.disabled(busy)
             Button("Done") { dismiss() }.disabled(busy)
         }.padding().interactiveDismissDisabled(busy)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav], allowsMultipleSelection: true) { result in
@@ -83,7 +101,7 @@ struct PrivateOfflineLibraryView: View {
                 DispatchQueue.main.async {
                     busy = false
                     guard let name else { note = "Import failed. Select up to 48 WAV files (32 MiB each, 128 MiB total)."; return }
-                    IosRustOfflineBridge.shared.start(manifest: name, index: 0); dismiss()
+                    IosRustOfflineBridge.shared.start(manifest: name, index: 0); note = "Close this sheet to use the normal player controls."
                 }
             }
         }
