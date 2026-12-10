@@ -37,7 +37,7 @@ class PlayerActionShelfRenderTest {
                 for ((finish, scale) in listOf(MiniPlayerFinish.GLASS to 1f, MiniPlayerFinish.SOLID_GLASS to 1f, MiniPlayerFinish.GLASS to 0f)) {
                     var queued = 0
                     var lyrics = false
-                    val scene = ImageComposeScene(420, 68, Density(1f), LayoutDirection.Ltr, object : MotionDurationScale {
+                    val scene = ImageComposeScene(420, 68, Density(1f), LayoutDirection.Ltr, kotlinx.coroutines.Dispatchers.Unconfined + object : MotionDurationScale {
                         override val scaleFactor = scale
                     }) {
                         MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
