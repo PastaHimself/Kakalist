@@ -342,7 +342,7 @@ jobs:
       - name: Import, restart, pick a repeated occurrence and decode original PCM through the desktop Library
         run: |
           export KAKALIST_TEST_DECK_BIN="$PWD/rust/player/target/release/kakalist"
-          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*OfflineDeckJourneyTest'
+          xvfb-run -a ./gradlew -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" --no-scan :desktopApp:jvmTest --tests '*OfflineDeckJourneyTest' --tests '*OfflineRestoreOrderingTest'
           python3 - <<'PYDECK'
           from pathlib import Path
           from xml.etree.ElementTree import parse
@@ -350,6 +350,9 @@ jobs:
           s=parse(p).getroot()
           assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["3","0","0","0"],s.attrib
           assert "explicitCsvMappingSurvivesRestartWithoutSourceAndRejectsUnsafeReplacement" in {t.get("name","").removesuffix("[jvm]") for t in s.findall("testcase")}
+          p,=Path("desktopApp/build/test-results/jvmTest").glob("TEST-*OfflineRestoreOrderingTest.xml")
+          s=parse(p).getroot()
+          assert [s.get(k) for k in ("tests","skipped","failures","errors")]==["2","0","0","0"],s.attrib
           PYDECK
       - name: Verify actual PlayerState and non-silent PCM on a private virtual audio device
         run: |

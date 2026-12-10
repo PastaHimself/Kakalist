@@ -65,7 +65,8 @@ object FullOfflineAppJourney {
                 edt{dialog()!!.dispose();PlayerState.stop()};println("KAKALIST_FULL_APP_OK: "+if(restore)"restore" else "save")
                 // Exercise original application shutdown, not test JVM hard-exit.
                 ProcessHandle.current().let { ProcessBuilder("kill","-TERM",it.pid().toString()).start().waitFor() }
-            }catch(t:Throwable){println("KAKALIST_APP_FIXTURE_FAILED: "+t.stackTraceToString());exitProcess(2)}
+            }catch(t:Throwable){println("KAKALIST_APP_DIAGNOSTIC: "+edt{listOf("queueIndex="+PlayerState.queue.state.value.currentIndex,"position="+PlayerState.player.currentPlaybackPositionMs(),"duration="+PlayerState.player.duration.value,"playing="+PlayerState.player.isPlaying.value,"generation="+PlayerState.explicitPlaybackGeneration)})
+                println("KAKALIST_APP_FIXTURE_FAILED: "+t.stackTraceToString());exitProcess(2)}
         },"fixture-ui-driver").apply{isDaemon=true;start()}
         com.metrolist.desktop.main(arrayOf("--local-playlists"))
     }
