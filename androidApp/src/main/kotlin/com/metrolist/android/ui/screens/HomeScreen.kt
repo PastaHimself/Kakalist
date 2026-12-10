@@ -154,11 +154,22 @@ fun HomeScreen(
     val isPlaying = playerConnection?.isPlaying?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
     val database: MusicDatabase = koinInject()
     val scope = rememberCoroutineScope()
-    val isOffline by remember {
-        PlaybackNetworkStateStore.state.map { !it.connected }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = !PlaybackNetworkStateStore.current.connected)
-    // Keep availability private to the current connection mode: never reuse stale offline IDs on re-entry.
-    val cachedSongIds = androidx.compose.runtime.key(database, isOffline) {
+    val isTv = LocalIsTv.current
+    val isOffline = if (isTv) {
+        val networkState by PlaybackNetworkStateStore.state.collectAsStateWithLifecycle()
+        !networkState.connected
+    } else {
+        val offline by remember {
+            PlaybackNetworkStateStore.state.map { !it.connected }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = !PlaybackNetworkStateStore.current.connected)
+        offline
+    }
+    val cachedSongIds = if (isTv) {
+        val ids by remember(database) { database.dao().cachedAudioIds().map { it.toSet() }.distinctUntilChanged() }
+            .collectAsStateWithLifecycle(initialValue = emptySet())
+        ids
+    } else androidx.compose.runtime.key(database, isOffline) {
+        // Never reuse prior availability after connectivity changes on handset.
         val ids by remember(database, isOffline) { homeOfflineIds(isOffline) { database.dao().cachedAudioIds() } }
             .collectAsStateWithLifecycle(initialValue = emptySet())
         ids
@@ -184,7 +195,6 @@ fun HomeScreen(
     val authManager = remember { AuthManager() }
     var isRefreshing by remember { mutableStateOf(false) }
     val showTopRefreshIndicator = isRefreshing || uiState.isRefreshing
-    val isTv = LocalIsTv.current
     var showFloatingActions by remember { mutableStateOf(true) }
     val fabNestedScrollConnection =
         remember {
@@ -400,10 +410,10 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                StaticFeedArtwork(homeContent)
+                if (isTv) homeContent() else StaticFeedArtwork(homeContent)
             }
         } else {
-            StaticFeedArtwork(homeContent)
+            if (isTv) homeContent() else StaticFeedArtwork(homeContent)
         }
 
         if (!isTv) {

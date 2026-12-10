@@ -2,7 +2,7 @@
 import os, pathlib, sys
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from benchmark_android_library import tap, wait_for
-from benchmark_android_home import viewport
+from editorial_view import frame
 from profile_android_interaction import adb
 from verify import PKG
 def smoke():
@@ -17,13 +17,27 @@ def smoke():
     wait_for(s,PKG,lambda ns: next((True for n in ns if n.get("text","").startswith("Ready.")),None))
     s("am","force-stop",PKG)
     s("am","start","-W","-n",PKG+"/com.metrolist.android.MainActivity","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER")
-    rect,first,last=wait_for(s,PKG,viewport)
-    assert first==1 and last<96
+    def shown(nodes, label):
+        return True if any(n.get(k)==label for n in nodes for k in ("text","content-desc")) else None
+    wait_for(s,PKG,lambda ns: shown(ns,"Kakalist"))
+    rect,_=wait_for(s,PKG,frame)
     x,y,xx,yy=rect
-    s("input","swipe",str((x+xx)//2),str(y+(yy-y)*3//4),str((x+xx)//2),str(y+(yy-y)//4),"385")
-    def progressed(ns):
-        v=viewport(ns)
-        return v if v and v[0]==rect and v[1]>first and v[2]>last else None
-    _,a,b=wait_for(s,PKG,progressed)
-    print(f"OFFLINE_RELEASE_LIKE_HOME_OK {first}:{last} -> {a}:{b}; synthetic, no frame measurement")
+    def advance():
+        s("input","swipe",str((x+xx)//2),str(y+(yy-y)*7//10),str((x+xx)//2),str(y+(yy-y)*5//10),"400")
+    from benchmark_android_library import nodes, tree
+    saw_spotlight=False
+    start=None
+    for attempt in range(10):
+        ns=nodes(tree(s),PKG)
+        saw_spotlight |= shown(ns,"Spotlight") is True
+        current=frame(ns)
+        if current and current[0]==rect and current[1]:
+            rows=current[1]
+            if start is None and 1 in rows:
+                start=(min(rows),max(rows))
+            if start and saw_spotlight and min(rows)>start[0] and max(rows)>start[1]:
+                print(f"OFFLINE_RELEASE_LIKE_HOME_OK masthead+Spotlight; vertical rows {start} -> {(min(rows),max(rows))}; synthetic, no frame measurement")
+                return
+        if attempt<9: advance()
+    raise ValueError(f"No verified editorial vertical traversal: spotlight={saw_spotlight}, initial={start}")
 if __name__=="__main__": smoke()
