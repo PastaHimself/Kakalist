@@ -1,0 +1,33 @@
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeChipFeed.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeChipFeed.kt
+index 5679e39..1713fb1 100644
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeChipFeed.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeChipFeed.kt
+@@ -26,8 +26,6 @@ data class HomePaginationKey(
+ class HomePaginationTrigger {
+     private var lastPage: HomePaginationKey? = null
+     private var lastScrollRevision = -1L
+-    private var evaluatedState: HomeUiState? = null
+-    private var evaluatedPage: HomePaginationKey? = null
+ 
+     fun shouldLoad(
+         state: HomeUiState,
+@@ -37,18 +35,7 @@ class HomePaginationTrigger {
+         val ready =
+             nearEnd && !state.isLoading && !state.isRefreshing && !state.isRestoringCache && !state.isRevalidating &&
+                 !state.isContentLoading && !state.isAllContentPending && !state.isLoadingMore && !state.loadMoreError
+-        if (state !== evaluatedState) {
+-            // Release the previous feed even if the new one is not ready to paginate yet.
+-            evaluatedState = null
+-            evaluatedPage = null
+-        }
+-        if (!ready) return shouldLoad(null, scrollRevision, state.isLoadingMore)
+-        if (evaluatedState == null) {
+-            // Scroll offsets change every frame; chip eligibility changes with the published feed snapshot.
+-            evaluatedPage = state.homePaginationKey
+-            evaluatedState = state
+-        }
+-        return shouldLoad(evaluatedPage, scrollRevision, false)
++        return shouldLoad(state.homePaginationKey.takeIf { ready }, scrollRevision, state.isLoadingMore)
+     }
+ 
+     fun shouldLoad(

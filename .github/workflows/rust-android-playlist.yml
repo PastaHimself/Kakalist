@@ -69,6 +69,30 @@ jobs:
           path: androidApp/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 1
+      - name: Build matched developer control changing only Home pagination
+        if: github.event.before == '56513a8ff55d47d9257db28a5f74d14f0deb490b'
+        shell: bash
+        run: |
+          set -euo pipefail
+          f=shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeChipFeed.kt
+          test "$(git hash-object "$f")" = 5679e39a983b260027ab3c020e993594c3b42aff
+          git apply scripts/home_ab/baseline.patch
+          trap 'git restore -- "$f"' EXIT
+          test "$(git diff --name-only)" = "$f"
+          test "$(git hash-object "$f")" = 1713fb1617bace74c7ac73e5c275ad1f80bdebdf
+          ./gradlew --no-scan --max-workers=2 -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" :androidApp:assembleDebug \
+            -PkakalistRustPlaylistJni=true -PkakalistRustQueueJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          mapfile -t apks < <(find androidApp/build/outputs/apk/debug -name '*.apk')
+          test "${#apks[@]}" = 1
+          cp "${apks[0]}" "$RUNNER_TEMP/home-control.apk"
+      - name: Preserve matched control only for this comparison
+        if: github.event.before == '56513a8ff55d47d9257db28a5f74d14f0deb490b'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: home-debug-control
+          path: ${{ runner.temp }}/home-control.apk
+          retention-days: 1
+          if-no-files-found: error
   android-emulator:
     name: Android API ${{ matrix.api }} installed-app runtime
     strategy:
@@ -80,7 +104,7 @@ jobs:
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     needs: android-apks
     runs-on: ubuntu-24.04
-    timeout-minutes: 28
+    timeout-minutes: ${{ matrix.api == 35 && github.event.before == '56513a8ff55d47d9257db28a5f74d14f0deb490b' && 45 || 28 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -94,6 +118,12 @@ jobs:
         with:
           name: rust-playlist-debug-apks
           path: apks
+      - name: Fetch the single-file control for the same disposable AVD
+        if: matrix.api == 35 && github.event.before == '56513a8ff55d47d9257db28a5f74d14f0deb490b'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: home-debug-control
+          path: matched-control
       - name: Verify ContentResolver and policy on a disposable x86_64 emulator
         run: |
           set -euo pipefail
@@ -199,6 +229,13 @@ jobs:
             else
               echo "::warning::Library benchmark produced no verified sample. Functional checks have already passed; no performance result claimed."
             fi
+            if [[ -f matched-control/home-control.apk ]]; then
+              echo "One-device ABBA: same signed test APK, offline metadata, no artwork."
+              test "$apk_hash" != "$(sha256sum matched-control/home-control.apk | cut -d' ' -f1)"
+              if ! timeout -k 5 1200 bash scripts/home_ab/run.sh matched-control/home-control.apk "${app_apks[0]}" "${test_apks[0]}" "$build_label"; then
+                echo "::warning::Matched Home comparison incomplete or rejected; no speedup claimed."
+              fi
+            else
             # New signed-out app profile on this job's disposable AVD only, after all functional
             # tests and Library sampling. Do not mix the Library fixture with real Home.
             if [[ "$(adb shell pm clear com.metrolist.music.debug | tr -d '\r')" == Success ]] && \
@@ -209,6 +246,7 @@ jobs:
               cat "$RUNNER_TEMP/home-benchmark.json"
             else
               echo "::warning::Home benchmark produced no verified sample; no Home frame or latency result claimed."
+            fi
             fi
           fi
 
