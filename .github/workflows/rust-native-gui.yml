@@ -50,3 +50,11 @@ jobs:
       - name: Actual Linux window controls, independent PCM, private two-process resume
         if: runner.os == 'Linux'
         run: rust/desktop/scripts/linux_window.sh rust/desktop/target/debug/kakalist-desktop
+      - name: Exercise native discovery without any possible public provider request
+        if: runner.os == 'Linux'
+        working-directory: rust/desktop
+        run: |
+          cargo +1.89.0 test --locked --features fixture-search
+          cargo +1.89.0 build --locked --features fixture-search
+          # Root creates only the disposable network namespace; the application still runs as the unprivileged runner.
+          sudo unshare -n runuser -u "$(id -un)" -- xvfb-run -a python3 scripts/discovery_window.py target/debug/kakalist-desktop

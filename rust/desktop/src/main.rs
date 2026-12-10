@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod audio;
 mod decode;
+mod discovery;
 mod mapper;
 use audio::Player;
 use eframe::egui;
@@ -24,6 +25,8 @@ struct App {
     mapping: Option<mapper::Mapper>,
     archived: bool,
     export_path: Option<String>,
+    discovery: discovery::Discovery,
+    public: bool,
 }
 type R<T> = Result<T, String>;
 impl App {
@@ -42,6 +45,8 @@ impl App {
             mapping: None,
             archived: false,
             export_path: None,
+            discovery: discovery::Discovery::new(),
+            public: false,
         };
         if let Err(e) = a.reload(None) {
             a.message = e;
@@ -219,7 +224,30 @@ impl App {
     }
 }
 impl App {
+    fn public_panel(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default().show(ctx,|u|{
+            u.heading("Public music discovery");u.label("Optional. Search sends only the query to YouTube Music when you submit. No account, cookies, history or artwork requests. Public results cannot be played here.");
+            let back=u.button("Back to offline Library [F8]").clicked()||u.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::F8));
+            if back{self.discovery.clear();self.public=false;self.message="Offline Library.".into();return;}
+            let d=&mut self.discovery;
+            let mut consent=d.consent;let changed=u.checkbox(&mut consent,"Allow this visit's anonymous searches [F9]").changed();
+            if changed||u.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::F9)){if !changed{consent = !consent;}
+                if !consent{d.enter();}else{d.consent=true;d.message="Type a query and explicitly submit.".into();}}
+            u.label("Song search");let edit=u.add(egui::TextEdit::singleline(&mut d.query).char_limit(256));if u.input(|i|i.key_pressed(egui::Key::F2)){edit.request_focus();}
+            let submit=u.button("Search songs [Ctrl+Enter]").clicked()||u.input_mut(|i|i.consume_key(egui::Modifiers::CTRL,egui::Key::Enter));
+            if submit{if let Err(e)=d.submit(){d.message=e;}}
+            u.label(&d.message);u.separator();egui::ScrollArea::vertical().show(u,|u|{for song in &d.rows{u.label(format!("{} • {}{}",song.title,song.artist,if song.restricted{" (unavailable from provider)"}else{""}));}});
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("Kakalist discovery | {}",d.message)));
+        });
+    }
     fn library_panel(&mut self, ctx: &egui::Context, u: &mut egui::Ui) {
+        if u.button("Public discovery [F8]").clicked()
+            || u.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F8))
+        {
+            self.discovery.enter();
+            self.public = true;
+            return;
+        }
         u.heading("Kakalist Offline");
         u.label("Local playlists • native WAV / FLAC / Vorbis • no sign-in");
         u.horizontal(|u| {
@@ -391,6 +419,12 @@ impl eframe::App for App {
                 }
             }
         }
+        self.discovery.poll();
+        if self.public {
+            self.public_panel(ctx);
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        }
         if self.mapping.is_some() {
             let mut confirm = false;
             let mut cancel = false;
@@ -478,6 +512,10 @@ impl eframe::App for App {
 }
 fn main() -> eframe::Result {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(feature = "fixture-search")]
+    let fixture = matches!(args.as_slice(),[f] if f=="--fixture-search");
+    #[cfg(not(feature = "fixture-search"))]
+    let fixture = false;
     let check = matches!(args.as_slice(),[f,_] if f=="--check-window");
     let lib = if check {
         let path = Path::new(&args[1]);
@@ -493,7 +531,7 @@ fn main() -> eframe::Result {
                 Err(std::io::Error::other("profile must be empty"))
             }
         })
-    } else if args.is_empty() {
+    } else if args.is_empty() || fixture {
         Library::open_default()
     } else {
         return Err(eframe::Error::AppCreation("usage: kakalist-desktop".into()));
@@ -508,6 +546,10 @@ fn main() -> eframe::Result {
         Box::new(move |_| {
             let mut app = App::new(lib);
             app.check = check.then_some(0);
+            #[cfg(feature = "fixture-search")]
+            if fixture {
+                app.discovery.use_fixture();
+            }
             Ok(Box::new(app))
         }),
     )
