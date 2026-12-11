@@ -16,12 +16,13 @@ From the repository root with its locked Rust toolchain/dependencies available:
 cargo test --locked --offline --manifest-path rust/player/Cargo.toml --test licensed_local_audio
 ```
 
-The two default tests use generated PCM fixtures and an empty catalog directory. The explicit test is skipped by default: it needs all three real files and a host FFmpeg executable. To run it, manually obtain only the linked creator-posted files, confirm rights and hashes, assign the manifest’s local filenames in a private folder, then:
+The two default tests use generated PCM fixtures and an empty catalog directory. The real-media check is a separate example, not a Cargo test. It needs all three real files and a host FFmpeg executable. To run it, manually obtain only the linked creator-posted files, confirm rights and hashes, assign the manifest’s local filenames in a private folder, then:
 
 ```sh
-KAKALIST_CC0_FIXTURE_DIR=/absolute/path/to/isolated-folder \
-cargo test --locked --offline --manifest-path rust/player/Cargo.toml --test licensed_local_audio \
-  staged_cc0_catalog_selects_three_distinct_creator_posted_recordings -- --ignored --exact
+cargo run --locked --offline --manifest-path rust/player/Cargo.toml \
+  --example licensed_local_audio -- /absolute/path/to/isolated-folder
 ```
+
+Without the directory argument, with missing or changed files, or with a decode failure, the example exits unsuccessfully. Running Cargo’s ignored tests never invokes it.
 
 Never substitute a remaster, streaming page, equivalent title, or changed hash. One static catalog of three artists shows that direct local audio is technically possible without scraping or matching YouTube identifiers. It says nothing about whether a production-scale licensed catalog can cover listeners’ next unheard choices. Leave Discovery disabled and the chronological final split sealed.
