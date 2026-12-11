@@ -172,3 +172,6 @@ pub mod local;
 
 /// Local opt-in feedback semantics; not enabled by any playback or UI path.
 pub mod feedback;
+
+/// Experimental bounded recommendation ranking; no default application wiring.
+pub mod adaptive;

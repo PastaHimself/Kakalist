@@ -1,6 +1,7 @@
 //! Signal gate for an opt-in, single-owner recommendation worker. Not a scrobble/analytics feed.
 //! The calling playback adapter must provide *audible elapsed time*, not a seek position.
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const HISTORY: usize = 96;
 /// Host-defined stable ID in this profile's local dictionary, never a request-relative index.
@@ -40,6 +41,7 @@ pub enum Signal {
     Dislike,
     Engaged,
     Completed,
+    PassiveCompletion,
     EarlySkip,
 }
 /// A conservative, testable policy, not validated psychological intent.
@@ -67,7 +69,11 @@ pub fn classify(e: Evidence) -> Option<Signal> {
                 && audible_ms >= 15_000
                 && duration_ms.is_some_and(|d| u64::from(audible_ms) * 5 >= u64::from(d) * 4)
             {
-                return Some(Signal::Completed);
+                return Some(if origin == Origin::Autoplay {
+                    Signal::PassiveCompletion
+                } else {
+                    Signal::Completed
+                });
             }
             if origin == Origin::Selected && audible_ms >= 30_000 {
                 return Some(Signal::Engaged);
@@ -83,8 +89,16 @@ pub fn classify(e: Evidence) -> Option<Signal> {
     }
 }
 /// Process-local capability issued by one profile worker. Never expose in logs or persist it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Epoch(u64);
+static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
+// Process-wide, never reused even when a worker is dropped and recreated.
+fn issue_epoch(counter: &AtomicU64) -> Option<Epoch> {
+    counter
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+        .ok()
+        .map(Epoch)
+}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Observation {
     pub item: Item,
@@ -101,24 +115,22 @@ pub enum Outcome {
 }
 #[derive(Default)]
 pub struct Recorder {
-    epoch: u64,
-    allowed: bool,
+    epoch: Option<Epoch>,
     last_seq: u64,
-    last_at: u64,
     history: VecDeque<Observation>,
 }
 impl Recorder {
     /// Start a distinct privacy lifetime. Only owner-authorized changes should invoke this.
     /// Queued callbacks must carry their original epoch; no signals are kept by default.
     pub fn reset(&mut self, allow: bool) -> Option<Epoch> {
-        self.allowed = false;
+        self.epoch = None;
         self.last_seq = 0;
-        self.last_at = 0;
         self.history.clear();
         // Fail closed rather than making an ancient token valid on counter overflow.
-        self.epoch = self.epoch.checked_add(1)?;
-        self.allowed = allow;
-        allow.then_some(Epoch(self.epoch))
+        if allow {
+            self.epoch = issue_epoch(&NEXT_EPOCH);
+        }
+        self.epoch
     }
     pub fn record(
         &mut self,
@@ -128,18 +140,18 @@ impl Recorder {
         item: Item,
         e: Evidence,
     ) -> Outcome {
-        if !self.allowed || epoch.0 != self.epoch {
+        if self.epoch != Some(epoch) {
             return Outcome::NotAllowed;
         }
         if item.track == 0 {
             return Outcome::Invalid;
         }
-        // seq is a monotonic event ordinal supplied by the owning adapter (starting at 1).
-        if seq <= self.last_seq || at_secs < self.last_at {
+        // Sequence, not civil time, orders callbacks. Clock rollback must not stop learning.
+        // Rankers ignore future anchors and break session affinity across clock reversals.
+        if seq <= self.last_seq {
             return Outcome::DuplicateOrOutOfOrder;
         }
         self.last_seq = seq;
-        self.last_at = at_secs;
         let Some(signal) = classify(e) else {
             return Outcome::Neutral;
         };
@@ -158,7 +170,7 @@ impl Recorder {
         &self,
         epoch: Epoch,
     ) -> Option<impl DoubleEndedIterator<Item = &Observation>> {
-        (self.allowed && epoch.0 == self.epoch).then(|| self.history.iter())
+        (self.epoch == Some(epoch)).then(|| self.history.iter())
     }
 }
 #[cfg(test)]
@@ -202,7 +214,7 @@ mod tests {
         );
         assert_eq!(
             play(Origin::Autoplay, End::Natural, 48000, Some(60000)),
-            Some(Signal::Completed)
+            Some(Signal::PassiveCompletion)
         );
         assert_eq!(
             play(Origin::Selected, End::UserNext, 30000, None),
@@ -228,7 +240,7 @@ mod tests {
         );
         assert_eq!(
             r.record(a, 2, 6, item(20), Evidence::Like),
-            Outcome::DuplicateOrOutOfOrder
+            Outcome::Recorded
         );
         assert!(r.reset(false).is_none());
         assert!(r.observations(a).is_none());
@@ -273,5 +285,34 @@ mod tests {
             Outcome::Neutral
         );
         assert_eq!(r.observations(a).unwrap().count(), 96);
+    }
+    #[test]
+    fn distinct_worker_capability_and_exhaustion_fail_closed() {
+        let old = {
+            let mut r = Recorder::default();
+            r.reset(true).unwrap()
+        };
+        let mut a = Recorder::default();
+        let new = a.reset(true).unwrap();
+        assert!(a.observations(old).is_none());
+        assert_eq!(
+            a.record(old, 1, 7, item(20), Evidence::Like),
+            Outcome::NotAllowed
+        );
+        assert_eq!(
+            a.record(new, 1, 7, item(20), Evidence::Like),
+            Outcome::Recorded
+        );
+        let mut b = Recorder::default();
+        let b_ticket = b.reset(true).unwrap();
+        assert!(a.observations(b_ticket).is_none());
+        assert_eq!(
+            b.record(new, 1, 7, item(20), Evidence::Like),
+            Outcome::NotAllowed
+        );
+        let exhausted = AtomicU64::new(u64::MAX - 1);
+        assert!(issue_epoch(&exhausted).is_some());
+        assert!(issue_epoch(&exhausted).is_none());
+        assert!(issue_epoch(&exhausted).is_none());
     }
 }
