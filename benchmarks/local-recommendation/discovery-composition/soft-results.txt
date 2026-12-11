@@ -1,0 +1,22 @@
+SOFT full k=10 strict=10 soft=10 equal=10 prefix_ok=true
+full k=10 quota=10 equal=10 singles=[10, 10, 10] quota_ids=[1, 21, 41, 2, 22, 3, 42, 23, 4, 43] equal_ids=[1, 21, 41, 2, 22, 42, 3, 23, 43, 4]
+SOFT library_only k=10 strict=3 soft=10 equal=10 prefix_ok=true
+library_only k=10 quota=3 equal=10 singles=[0, 0, 10] quota_ids=[41, 42, 43] equal_ids=[41, 42, 43, 44, 45, 46, 47, 48, 49, 50]
+SOFT recent_only k=10 strict=4 soft=10 equal=10 prefix_ok=true
+recent_only k=10 quota=4 equal=10 singles=[10, 0, 0] quota_ids=[1, 2, 3, 4] equal_ids=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+SOFT sparse k=10 strict=6 soft=10 equal=10 prefix_ok=true
+sparse k=10 quota=6 equal=10 singles=[2, 1, 10] quota_ids=[1, 21, 41, 2, 42, 43] equal_ids=[1, 21, 41, 2, 42, 43, 44, 45, 46, 47]
+SOFT empty k=10 strict=0 soft=0 equal=0 prefix_ok=true
+empty k=10 quota=0 equal=0 singles=[0, 0, 0] quota_ids=[] equal_ids=[]
+SOFT full k=20 strict=20 soft=20 equal=20 prefix_ok=true
+full k=20 quota=20 equal=20 singles=[20, 20, 20] quota_ids=[1, 21, 41, 2, 22, 3, 42, 23, 4, 43, 5, 24, 44, 6, 25, 7, 45, 26, 8, 46] equal_ids=[1, 21, 41, 2, 22, 42, 3, 23, 43, 4, 24, 44, 5, 25, 45, 6, 26, 46, 7, 27]
+SOFT library_only k=20 strict=6 soft=20 equal=20 prefix_ok=true
+library_only k=20 quota=6 equal=20 singles=[0, 0, 20] quota_ids=[41, 42, 43, 44, 45, 46] equal_ids=[41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60]
+SOFT recent_only k=20 strict=8 soft=20 equal=20 prefix_ok=true
+recent_only k=20 quota=8 equal=20 singles=[20, 0, 0] quota_ids=[1, 2, 3, 4, 5, 6, 7, 8] equal_ids=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+SOFT sparse k=20 strict=9 soft=20 equal=20 prefix_ok=true
+sparse k=20 quota=9 equal=20 singles=[2, 1, 20] quota_ids=[1, 21, 41, 2, 42, 43, 44, 45, 46] equal_ids=[1, 21, 41, 2, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
+SOFT empty k=20 strict=0 soft=0 equal=0 prefix_ok=true
+empty k=20 quota=0 equal=0 singles=[0, 0, 0] quota_ids=[] equal_ids=[]
+PASS soft: exhausted rejects, exact alias, artist cap, not in authority catalog; strict prefix preserved for all fixed scenarios
+PASS: artist cap, trusted alias heard, blocked/unknown/availability, duplicate seed and multi-lane alias dedupe, strict as-of event construction and exposure exclusion
