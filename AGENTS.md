@@ -47,7 +47,7 @@ Other directories: `rust/` (desktop and player Rust crates), `benchmarks/`, `pac
 
 Do not propose or implement these additions:
 
-- Liquid Glass UI.
+
 - Other streaming services as music-playback backends.
 - Google Play Store publication or distribution support.
 - Comment sections.
@@ -59,7 +59,7 @@ Do not propose or implement these additions:
 - Tizen TV support.
 - A web/browser client.
 - Audio visualizers.
-- Custom app icons.
+
 
 Explain this policy and ask for a maintainer decision before coding a rejected feature. Do not delete existing functionality. Playlist imports, artwork and scrobbling are separate from streaming backends.
 
