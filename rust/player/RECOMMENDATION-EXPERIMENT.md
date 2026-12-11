@@ -12,6 +12,10 @@
 6. App-private persistence uses a versioned, bounded, checksummed snapshot, disk/write serialization and same-directory atomic rename with consent rechecked at commit. A proposed Android storage root is a dedicated child of `Context.noBackupFilesDir`, not Room, preferences, shared media, app backup ZIPs or the pending restore directory. The explicit backup code walks selected database and settings entries, not this root. Checksums detect corruption, not malicious tampering; no encryption-at-rest or forensic deletion guarantee. No user data is collected by this implementation.
 7. Revocation invalidates in-memory callbacks immediately. A separate worker deletes the file and temp; **pending** is not successful erasure. Executor rejection cannot silently resurrect an old lease or mark deletion complete. A failed disk removal remains retryable and prevents regrant. In the absence of an independent, durable consent owner, a fresh process discards preexisting snapshots and pending temp files on the next authorized open **without decoding them**, even when given the same scope UUID. This sacrifices cross-restart taste persistence intentionally and does not guarantee deletion if the app is killed and never reopened. A production rollout requires a non-exported, crash-safe consent/scope registry and process-death tests. Do not bypass this fail-closed behavior.
 
+## Discovery candidate construction
+
+The [experimental three-source Discovery composer](DISCOVERY-COMPOSITION.md) preserves local source order, refuses provider provenance and excludes heard or ineligible recordings. It is not connected to the app; the earlier measured quality scores do not evaluate it.
+
 ## Boundaries for future implementation
 
 - Introduce a consent owner independent of “local recommendations,” account authentication, existing listening history and portable settings. Securely bind scopes to the local profile; clear on account changes, revocation or deletion. Never ingest the app's raw Room history or cause provider radio lookups just to learn.
