@@ -277,10 +277,10 @@ mod tests {
             .unwrap()
             .ids
             .contains(&3));
-        assert_eq!(
-            run(&r, e, &c, &[2, 3], Surface::Discovery, 2).unwrap().ids,
-            []
-        );
+        assert!(run(&r, e, &c, &[2, 3], Surface::Discovery, 2)
+            .unwrap()
+            .ids
+            .is_empty());
     }
     #[test]
     fn invalid_pool_duplicates_and_cancel_fail_closed() {
