@@ -165,6 +165,22 @@ impl Recorder {
         });
         Outcome::Recorded
     }
+    /// Rebuild one worker-private view of an already authorized, scope-bound local snapshot.
+    /// No public opt-in or I/O is performed by this helper.
+    pub(super) fn restore_authorized(
+        &mut self,
+        epoch: Epoch,
+        observations: Vec<Observation>,
+    ) -> bool {
+        if self.epoch != Some(epoch)
+            || observations.len() > HISTORY
+            || observations.iter().any(|e| e.item.track == 0)
+        {
+            return false;
+        }
+        self.history = observations.into();
+        true
+    }
     /// Borrowed view, invalidated on a mutable reset. Never cache copies across a privacy boundary.
     pub fn observations(
         &self,

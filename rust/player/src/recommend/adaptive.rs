@@ -55,7 +55,7 @@ pub fn rank(req: Request<'_>, generation: &Generation, ticket: u64) -> Result<Ra
     };
     check()?;
     let events = recorder.observations(epoch).ok_or(Failure::NoConsent)?;
-    if candidates.len() > POOL || denied.len() > POOL || !(1..=LIMIT).contains(&limit) {
+    if candidates.len() > POOL || denied.len() > POOL + 96 || !(1..=LIMIT).contains(&limit) {
         return Err(Failure::InvalidInput);
     }
     let blocked: BTreeSet<_> = denied.iter().copied().collect();
@@ -77,11 +77,12 @@ pub fn rank(req: Request<'_>, generation: &Generation, ticket: u64) -> Result<Ra
         if e.at_secs > now_secs {
             continue;
         }
-        active &= right.checked_sub(e.at_secs).is_some_and(|gap| gap <= 1800);
-        right = e.at_secs;
+        // A denied observation must not even bridge two otherwise separate sessions.
         if blocked.contains(&e.item.track) {
             continue;
         }
+        active &= right.checked_sub(e.at_secs).is_some_and(|gap| gap <= 1800);
+        right = e.at_secs;
         let explicit_vote = matches!(e.signal, Signal::Like | Signal::Dislike);
         if explicit_vote && !explicit.insert(e.item.track) {
             continue;
@@ -169,6 +170,8 @@ pub struct Request<'a> {
     pub recorder: &'a Recorder,
     pub epoch: Epoch,
     pub candidates: &'a [Track],
+    /// Authoritative blocked/disliked IDs, projected onto this pool plus its bounded history.
+    /// A finite evidence ring alone does NOT implement a durable user block or lifetime discovery.
     pub denied: &'a [u32],
     pub limit: usize,
     pub surface: Surface,
@@ -327,5 +330,53 @@ mod tests {
             run(&r, e, &c, &[], Surface::Home, 250).unwrap().ids,
             [11, 12]
         );
+    }
+    #[test]
+    fn denied_observation_cannot_bridge_sessions_or_influence_order() {
+        let c = [track(11, 1, 1), track(12, 2, 2)];
+        // Three recent passive completions vs. one older active completion: the relative
+        // session multiplier decides their order if the denied event bridges the gap.
+        let mut a = Recorder::default();
+        let ea = a.reset(true).unwrap();
+        let mut b = Recorder::default();
+        let eb = b.reset(true).unwrap();
+        let natural = |origin| Evidence::Playback {
+            origin,
+            end: End::Natural,
+            audible_ms: 60000,
+            duration_ms: Some(60000),
+        };
+        a.record(ea, 1, 10, item(track(1, 1, 0)), natural(Origin::Selected));
+        b.record(eb, 1, 10, item(track(1, 1, 0)), natural(Origin::Selected));
+        b.record(eb, 2, 1200, item(track(99, 2, 0)), Evidence::Like);
+        for i in 0..3 {
+            a.record(
+                ea,
+                3 + i,
+                2400,
+                item(track(3 + i as u32, 2, 0)),
+                natural(Origin::Autoplay),
+            );
+            b.record(
+                eb,
+                3 + i,
+                2400,
+                item(track(3 + i as u32, 2, 0)),
+                natural(Origin::Autoplay),
+            );
+        }
+        for now in [2400, 2600, 2800, 3200, 3500, 4000] {
+            for s in [
+                Surface::Home,
+                Surface::Autoplay,
+                Surface::Discovery,
+                Surface::Mix,
+            ] {
+                assert_eq!(
+                    run(&a, ea, &c, &[99], s, now),
+                    run(&b, eb, &c, &[99], s, now)
+                );
+            }
+        }
     }
 }

@@ -175,3 +175,6 @@ pub mod feedback;
 
 /// Experimental bounded recommendation ranking; no default application wiring.
 pub mod adaptive;
+
+/// Bounded, numeric-only request and result codec.
+pub mod wire;
