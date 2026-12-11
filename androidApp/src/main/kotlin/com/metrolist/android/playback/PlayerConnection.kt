@@ -65,6 +65,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -200,6 +203,24 @@ class PlayerConnection(
     }
 
     private var musicService: MusicService? = null
+    /** A notification may outlive its request (including two adjacent occurrences of one track). */
+    internal fun isCurrentTrackFailure(notice: PlaybackSnackbarEvents.Notice): Boolean {
+        val p = musicService?.player ?: return false
+        return shouldPresentTrackFailure(notice, _isConnected.value, p.currentSong.value?.id,
+            p.latestQueuePlaybackRequestId, p.isPlaying.value, p.playbackStateFlow.value == Player.STATE_READY)
+    }
+
+    /** Observe only while displaying a failure. No timer, polling, preparation or retry. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal suspend fun awaitTrackFailureInvalidation(notice: PlaybackSnackbarEvents.Notice) {
+        val p = musicService?.player ?: return
+        val requests = channelFlow<Unit> {
+            p.queuePlaybackRequests.onSubscription { send(Unit) }.collect { send(Unit) }
+        }
+        merge(requests, p.currentSong.map { Unit }, p.isPlaying.map { Unit },
+            p.playbackStateFlow.map { Unit }, _isConnected.map { Unit })
+            .first { musicService?.player !== p || !isCurrentTrackFailure(notice) }
+    }
     val playbackCommandGeneration: Long get() = musicService?.playbackCommandGeneration ?: 0L
 
     @OptIn(ExperimentalCoroutinesApi::class)

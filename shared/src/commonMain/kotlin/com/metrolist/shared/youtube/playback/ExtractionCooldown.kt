@@ -30,6 +30,7 @@ internal class ExtractionCooldown(
     private val wallTimeMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val mutex = Mutex()
+    private var rateLimited = false
     private var untilMs = 0L
     private var backoffMs = 5_000L
     private var revision = 0L
@@ -86,7 +87,7 @@ internal class ExtractionCooldown(
     ) = mutex.withLock {
         when {
             status == 429 -> {
-                trip(retryAfterDelayMs(retryAfter, wallTimeMs()))
+                trip(retryAfterDelayMs(retryAfter, wallTimeMs()), throttled = true)
                 throw deferred()
             }
 
@@ -117,8 +118,9 @@ internal class ExtractionCooldown(
         }
     }
 
-    private fun trip(retryAfterMs: Long? = null) {
+    private fun trip(retryAfterMs: Long? = null, throttled: Boolean = false) {
         val now = elapsedMs()
+        rateLimited = throttled || (rateLimited && now < untilMs)
         val delay = maxOf(backoffMs, retryAfterMs ?: 0L)
         untilMs = maxOf(untilMs, now + delay.coerceAtMost(Long.MAX_VALUE - now))
         backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
@@ -131,12 +133,16 @@ internal class ExtractionCooldown(
         if (elapsedMs() < untilMs) throw deferred()
     }
 
-    private fun deferred() = ExtractionDeferred()
+    private fun deferred() = ExtractionDeferred(rateLimited)
 }
 
 // InnerTubeX catches ordinary failures to try another client; cancellation must escape that loop.
-internal class ExtractionDeferred : CancellationException() {
-    val failure = StreamResolveException(StreamResolveException.Reason.NETWORK, "Unable to fetch stream data from YouTube.")
+internal class ExtractionDeferred(rateLimited: Boolean) : CancellationException() {
+    val failure = StreamResolveException(
+        StreamResolveException.Reason.NETWORK,
+        "Stream requests are temporarily paused.",
+        cause = PlaybackCooldownCause(rateLimited),
+    )
 }
 
 private class ExtractionAttempt(

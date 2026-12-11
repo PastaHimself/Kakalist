@@ -133,8 +133,11 @@ data class PlayerControlAction(
     val trailingText: String? = null,
 )
 
+internal val LocalQuietPlayerTools = staticCompositionLocalOf { false }
+
 @Composable
 internal fun playerInactiveControlContainerColor(): Color {
+    if (LocalQuietPlayerTools.current) return Color.Transparent
     if (usesAdaptiveMonochromePlayerControls()) return adaptivePlayerControlContainerColor()
     if (usesSolidMonochromePlayerControls()) {
         return if (LocalPlayerDarkBackdrop.current) {
@@ -343,8 +346,17 @@ fun PlayerPrimaryControls(
     previousText: String = stringResource(Res.string.previous),
     nextText: String = stringResource(Res.string.next),
     showLoadingIndicator: Boolean = true,
+    handsetEdition: Boolean = false,
 ) {
     val haptics = rememberMetrolistHaptics()
+    if (handsetEdition) {
+        HandsetTransport(
+            isPlaying, isLoading && showLoadingIndicator, playText, pauseText, previousText, nextText,
+            onSkipPrevious, { haptics.toggle(!isPlaying); onTogglePlay() }, onSkipNext, modifier,
+            playPauseFocusRequester, sideButtonContentColor,
+        )
+        return
+    }
     val prevInteractionSource = remember { MutableInteractionSource() }
     val nextInteractionSource = remember { MutableInteractionSource() }
     val playPauseInteractionSource = remember { MutableInteractionSource() }

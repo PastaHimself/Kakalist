@@ -294,7 +294,11 @@ fun SpeedDialGrid(
         }
     } else {
         BoxWithConstraints(modifier) {
-            val layout = speedDialLayout(maxWidth, gridItemSize)
+            val natural = speedDialLayout(maxWidth, gridItemSize)
+            // Smaller sets breathe; all pins, surprise and long-press actions still live in the same pager.
+            val layout = if (LocalEditorialHome.current && gridItemSize == com.metrolist.shared.settings.GridItemSize.BIG && maxWidth < 480.dp)
+                com.metrolist.shared.constants.SpeedDialLayout(columns = if (maxWidth < 340.dp) 2 else 3, rows = 2)
+            else natural
             val itemsPerPage = layout.itemsPerPage
             val surpriseIndex = if (surpriseAtEndOfFirstPage) items.size.coerceAtMost(itemsPerPage - 1) else 0
             val tileSize = (maxWidth - itemGap * (layout.columns - 1)) / layout.columns

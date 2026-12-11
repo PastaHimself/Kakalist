@@ -54,7 +54,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -62,7 +61,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -609,12 +607,7 @@ class DefaultStreamResolver(
             }
             flight.deferred.completeExceptionally(e)
         } catch (e: Exception) {
-            val wrapped =
-                StreamResolveException(
-                    reason = StreamResolveException.Reason.NETWORK,
-                    message = "Unable to fetch stream data from YouTube.",
-                    cause = e,
-                )
+            val wrapped = unexpectedStreamFailure(e)
             PlaybackEventLog.error(
                 PlaybackEventKind.RESOLVE,
                 PlaybackErrorMessages.describe(wrapped),
@@ -854,67 +847,18 @@ class DefaultStreamResolver(
                         Result.failure(error)
                     }
 
-                val direct = async { attempt(extractHints) }
-                val early = withTimeoutOrNull(DIRECT_AUDIO_TIMEOUT_MS) { direct.await() }
-                if (early != null) {
-                    val trySabr =
-                        when (val error = early.exceptionOrNull()) {
-                            null -> {
-                                early.getOrNull() == null
-                            }
-
-                            is StreamResolveException -> {
-                                when (error.reason) {
-                                    StreamResolveException.Reason.UNAVAILABLE,
-                                    StreamResolveException.Reason.NO_PLAYABLE_STREAM,
-                                    StreamResolveException.Reason.NETWORK,
-                                    -> true
-
-                                    else -> false
-                                }
-                            }
-
-                            else -> {
-                                false
-                            }
-                        }
-                    if (!trySabr) return@coroutineScope early
-                }
-                PlaybackEventLog.warn(
-                    PlaybackEventKind.RESOLVE,
-                    "Direct audio extraction has no stream yet; trying SABR before the queue deadline.",
-                    videoId = videoId,
-                    details = if (early == null) mapOf("directWaitMs" to DIRECT_AUDIO_TIMEOUT_MS.toString()) else emptyMap(),
+                raceExistingAudioAttempts(
+                    waitMs = DIRECT_AUDIO_TIMEOUT_MS,
+                    attempt = { alternate -> attempt(if (alternate) extractHints.copy(sabrFirst = true) else extractHints) },
+                    onAlternate = { timedOut ->
+                        PlaybackEventLog.warn(
+                            PlaybackEventKind.RESOLVE,
+                            "Direct audio extraction has no stream yet; trying SABR before the queue deadline.",
+                            videoId = videoId,
+                            details = if (timedOut) mapOf("directWaitMs" to DIRECT_AUDIO_TIMEOUT_MS.toString()) else emptyMap(),
+                        )
+                    },
                 )
-                val sabr = async { attempt(extractHints.copy(sabrFirst = true)) }
-                try {
-                    val first =
-                        early ?: select {
-                            direct.onAwait { it }
-                            sabr.onAwait { it }
-                        }
-                    if (first.getOrNull() != null) return@coroutineScope first
-                    val directResult = direct.await()
-                    val sabrResult = sabr.await()
-                    val directError = directResult.exceptionOrNull()
-                    val sabrError = sabrResult.exceptionOrNull()
-                    when {
-                        directResult.getOrNull() != null -> directResult
-
-                        sabrResult.getOrNull() != null -> sabrResult
-
-                        sabrError is ExtractionDeferred || directError == null -> sabrResult
-
-                        directError is StreamResolveException && directError.reason == StreamResolveException.Reason.UNAVAILABLE &&
-                            sabrError is StreamResolveException && sabrError.reason != StreamResolveException.Reason.UNAVAILABLE
-                        -> sabrResult
-
-                        else -> directResult
-                    }
-                } finally {
-                    direct.cancel()
-                    sabr.cancel()
-                }
             }
         // Prefer tokenless audio after rejected web tokens without bypassing video-capable clients.
         val tokenlessStream =

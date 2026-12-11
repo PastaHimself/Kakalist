@@ -63,6 +63,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -777,12 +779,6 @@ fun MetrolistApp(
         val currentSong by playerConnection.currentSong.collectAsState(initial = null)
         val isPlaying by playerConnection.isPlaying.collectAsState()
         val hasMedia = currentSong != null
-        LaunchedEffect(Unit) {
-            PlaybackSnackbarEvents.messages.collect { message ->
-                snackbarHostState.showSnackbar(message)
-            }
-        }
-
         LaunchedEffect(playerConnection) {
             if (!continuePlaybackPromptHandled) {
                 playerConnection.refreshPersistedPreview()
@@ -1160,6 +1156,37 @@ fun MetrolistApp(
                     }
 
                     val isInPipMode = LocalIsInPipMode.current
+                    var trackFailure by remember(playerConnection) { mutableStateOf<PlaybackSnackbarEvents.Notice?>(null) }
+                    var inlineHostVisible by remember { mutableStateOf(false) }
+                    val showInline = inlineHostVisible && isPlayerExpandedOrExpanding && !usesDirectionalNavigation && !isInPipMode
+                    LaunchedEffect(playerConnection, snackbarHostState, usesDirectionalNavigation) {
+                        PlaybackSnackbarEvents.messages.collect { notice ->
+                            val id = notice.failedSongId
+                            if (id != null && !playerConnection.isCurrentTrackFailure(notice)) return@collect
+                            if (id != null && !usesDirectionalNavigation) {
+                                trackFailure = notice
+                            } else {
+                                // Non-track notices (e.g. SponsorBlock) keep their original delivery.
+                                launch { snackbarHostState.showSnackbar(notice.message) }
+                            }
+                        }
+                    }
+                    LaunchedEffect(trackFailure) {
+                        val notice = trackFailure ?: return@LaunchedEffect
+                        playerConnection.awaitTrackFailureInvalidation(notice)
+                        if (trackFailure === notice) trackFailure = null
+                    }
+                    // Expanding cancels the scoped collapsed-player snackbar rather than obscuring navigation.
+                    LaunchedEffect(trackFailure, showInline) {
+                        val notice = trackFailure ?: return@LaunchedEffect
+                        if (!showInline) snackbarHostState.showSnackbar(object : TrackFailureSnackbar {
+                            override val message = notice.message
+                            override val actionLabel: String? = null
+                            override val duration = SnackbarDuration.Short
+                            override val withDismissAction = false
+                        })
+                    }
+
                     val contentObscured by remember(playerBottomSheetState) {
                         derivedStateOf { playerBackgroundOpaque && playerBottomSheetState.isSettledExpanded }
                     }
@@ -1985,6 +2012,8 @@ fun MetrolistApp(
                             PlayerScreen(
                                 isScreenVisible = playerLifecycleState.isAtLeast(Lifecycle.State.STARTED),
                                 supportsLandscapeLyricsExpansion = !usesDirectionalNavigation,
+                                inlineTrackFailure = trackFailure?.takeIf { !isPlaying && it.failedSongId == currentSong?.id && playerConnection.isCurrentTrackFailure(it) }?.message,
+                                onInlineTimelineVisible = { inlineHostVisible = it },
                                 viewModel = playerViewModel,
                                 bottomSheetState = playerBottomSheetState,
                                 requestPlayPauseFocus = focusPlayPauseOnPlayerExpand,
@@ -2019,18 +2048,20 @@ fun MetrolistApp(
                         }
                     }
 
+                    val topNotice = isPlayerExpandedOrExpanding &&
+                        (usesDirectionalNavigation || snackbarHostState.currentSnackbarData?.visuals !is TrackFailureSnackbar)
                     SnackbarHost(
                         hostState = snackbarHostState,
                         modifier =
                             Modifier
                                 .align(
-                                    if (isPlayerExpandedOrExpanding) {
+                                    if (topNotice) {
                                         Alignment.TopCenter
                                     } else {
                                         Alignment.BottomCenter
                                     },
                                 ).windowInsetsPadding(
-                                    if (isPlayerExpandedOrExpanding) {
+                                    if (topNotice) {
                                         WindowInsets.statusBars
                                             .union(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
                                             .union(horizontalSystemBars.only(WindowInsetsSides.Horizontal))
@@ -2038,14 +2069,14 @@ fun MetrolistApp(
                                         horizontalSystemBars.only(WindowInsetsSides.Horizontal)
                                     },
                                 ).padding(
-                                    if (isPlayerExpandedOrExpanding) {
+                                    if (topNotice) {
                                         PaddingValues(top = 12.dp, start = 16.dp, end = 16.dp)
                                     } else {
-                                        PaddingValues(bottom = miniPlayerCollapsedBound + 16.dp)
+                                        PaddingValues(bottom = if (isPlayerExpandedOrExpanding) 24.dp else miniPlayerCollapsedBound + 16.dp)
                                     },
                                 ).zIndex(100f),
                     ) { snackbarData ->
-                        DynamicNotificationPill(snackbarData)
+                        DynamicNotificationPill(snackbarData, quietPlayer = isPlayerExpandedOrExpanding && !usesDirectionalNavigation)
                     }
 
                     PopupVisibility(visible = showContinuePlaybackPrompt) {
@@ -3030,3 +3061,6 @@ val LocalImmersiveContent = staticCompositionLocalOf<MutableState<Boolean>> { mu
 // The local intent stays true while buffering, and a Cast session holds the install even while paused because installing ends it.
 private fun PlayerConnection.playbackActive() =
     combine(wantsPlaybackState, isPlaying, castState) { wants, playing, cast -> wants || playing || cast.isConnected }
+
+/** Expanded phone fallback for a failure when lyrics or landscape hides the timeline. */
+private interface TrackFailureSnackbar : SnackbarVisuals

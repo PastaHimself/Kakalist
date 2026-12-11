@@ -5,6 +5,8 @@
 
 package com.metrolist.shared.ui.player
 
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.settings.SliderStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,6 +70,7 @@ internal fun PlayerProgressSlider(
     progressColor: Color? = null,
     timerTextStyle: TextStyle = MaterialTheme.typography.labelMedium,
     isLive: Boolean = false,
+    handsetEdition: Boolean = false,
 ) {
     val active = LocalPlayerContentActive.current
     val positionActive = LocalPlayerPositionActive.current
@@ -206,6 +209,10 @@ internal fun PlayerProgressSlider(
             },
             enabled = canSeek && !isLive && duration > 0L,
             showThumb = true,
+            style = if (handsetEdition && Settings.shared.sliderStyle == SliderStyle.DEFAULT)
+                SliderStyle.SLIM else Settings.shared.sliderStyle,
+            trackThicknessDp = if (handsetEdition && Settings.shared.sliderStyle == SliderStyle.DEFAULT && Settings.shared.sliderTrackThicknessDp == 5f)
+                3f else Settings.shared.sliderTrackThicknessDp,
             isPlaying = isPlaying && !isPlaybackLoading,
             bufferedFraction = if (isLive) 1f else bufferedProgress,
             animate = active,

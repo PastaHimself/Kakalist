@@ -1,5 +1,6 @@
 package com.metrolist.android.di
 
+import com.metrolist.android.utils.isAndroidTv
 import android.app.Application
 import com.metrolist.android.R
 import com.metrolist.android.data.PlayHistoryRepository
@@ -69,6 +70,7 @@ val viewModelsModule =
             HomeViewModel(
                 database = get(),
                 likedSongsName = androidContext().getString(R.string.liked_songs),
+                isTv = androidContext().isAndroidTv(),
             )
         }
         viewModelOf(::SearchViewModel)

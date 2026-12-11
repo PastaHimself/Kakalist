@@ -1,6 +1,7 @@
 package com.metrolist.shared.youtube.playback
 
 import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.InnerTubeHttpException
 import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.StreamDiagnostics
 import com.metrolist.innertubex.extraction.StreamResolveException
@@ -248,7 +249,10 @@ fun throwableDiagnostics(error: Throwable?): Map<String, String> {
                 }
             }
         }
-        error.findPlaybackHttpStatusCode()?.let { put("httpStatus", it.toString()) }
+        // Log only a typed numeric failure. Do not change the status used by playback recovery.
+        val diagnosticStatus = error.findPlaybackHttpStatusCode()
+            ?: chain.filterIsInstance<InnerTubeHttpException>().firstNotNullOfOrNull { it.status.value.takeIf { code -> code in 400..599 } }
+        diagnosticStatus?.let { put("httpStatus", it.toString()) }
     }
 }
 

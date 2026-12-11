@@ -25,7 +25,7 @@ import com.metrolist.shared.ui.theme.rememberReducedMotion
 
 /** Flat paint behind the original action row; never samples artwork or changes queue gesture bounds. */
 @Composable
-internal fun PlayerActionShelf(finish: MiniPlayerFinish, content: @Composable (Modifier) -> Unit) {
+internal fun PlayerActionShelf(finish: MiniPlayerFinish, quietTools: Boolean, content: @Composable (Modifier) -> Unit) {
     val outer = Modifier.fillMaxWidth()
     if (finish == MiniPlayerFinish.STANDARD) {
         content(outer.padding(horizontal = 16.dp).padding(bottom = 8.dp))
@@ -34,11 +34,11 @@ internal fun PlayerActionShelf(finish: MiniPlayerFinish, content: @Composable (M
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
     val ink = if (dark) nightGlass else dayGlass
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(if (quietTools) 5.dp else 24.dp)
     val rail = outer.padding(horizontal = 8.dp).padding(bottom = 8.dp)
     val durationScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val flat = finish == MiniPlayerFinish.SOLID_GLASS || durationScale <= 0f || rememberReducedMotion()
-    val paint = if (flat) {
+    val paint = if (flat || quietTools) {
         rail.background(ink.face, shape)
     } else {
         val brush = remember(ink) { Brush.horizontalGradient(listOf(ink.light, ink.face, ink.shade)) }
@@ -52,10 +52,11 @@ internal fun PlayerActionShelf(finish: MiniPlayerFinish, content: @Composable (M
         )
     }
     PlayerControlColors(
+        com.metrolist.shared.ui.components.LocalQuietPlayerTools provides quietTools,
         LocalPlayerAdaptiveBackdrop provides false,
         LocalPlayerControlBlendMode provides BlendMode.SrcOver,
         darkBackdrop = dark, colorScheme = colors,
     ) {
-        content(paint.border(1.dp, ink.rim, shape).padding(horizontal = 8.dp))
+        content((if (quietTools) paint else paint.border(1.dp, ink.rim, shape)).padding(horizontal = 8.dp))
     }
 }
