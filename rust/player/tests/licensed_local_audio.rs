@@ -1,4 +1,6 @@
 //! Deterministic offline regressions; the real-media check is a manually invoked example.
+#[path = "../examples/licensed_local_audio/hash_bytes.rs"]
+mod hash_bytes;
 #[path = "../examples/licensed_local_audio/support.rs"]
 mod proof;
 use kakalist_player::playback::{LocalMedia, PathScope};

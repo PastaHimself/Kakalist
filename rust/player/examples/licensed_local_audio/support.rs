@@ -1,4 +1,5 @@
 //! Offline engineering proof, not an app path. No network, downloads, playback device or UI.
+use super::hash_bytes::verify;
 use kakalist_player::{
     playback::{play_queue, AudioOutput, LocalMedia},
     playlist::Playlist,
@@ -6,11 +7,8 @@ use kakalist_player::{
         compose_soft, Availability, Entry, Hearing, Inputs, Lane, Origin, Policy,
     },
 };
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::File,
-    io::{self, Read},
     path::Path,
 };
 
@@ -20,18 +18,6 @@ pub(super) struct Record<'a> {
     pub(super) artist: &'a str,
     pub(super) file: &'a str,
     pub(super) sha: &'a str,
-}
-fn verify(path: &Path, expected: &str) -> bool {
-    const MAX: u64 = 64 * 1024 * 1024;
-    let Ok(f) = File::open(path) else {
-        return false;
-    };
-    if !matches!(f.metadata(),Ok(m) if m.is_file() && m.len()>0 && m.len()<=MAX) {
-        return false;
-    }
-    let mut hash = Sha256::new();
-    matches!(io::copy(&mut f.take(MAX+1),&mut hash),Ok(n) if n>0 && n<=MAX)
-        && format!("{:x}", hash.finalize()) == expected
 }
 // The fixture is tiny and static; do not hash a production library at Home startup.
 pub(super) fn candidates<'a>(
@@ -158,10 +144,10 @@ pub(super) fn curated() -> Vec<Record<'static>> {
     let mut artists = BTreeSet::new();
     let rows: Vec<_> = CATALOG
         .lines()
-        .skip(1)
+        .skip(2)
         .map(|line| {
             let p: Vec<_> = line.split('\t').collect();
-            assert_eq!(p.len(), 9);
+            assert_eq!(p.len(), 17);
             assert!(
                 p[2].starts_with("https://opengameart.org/content/")
                     && p[4].starts_with("https://opengameart.org/sites/default/files/")
