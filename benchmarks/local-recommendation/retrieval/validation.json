@@ -1,0 +1,1565 @@
+{
+  "catalog_ceiling_classes": {
+    "head": 116,
+    "local_only": 10,
+    "other_train": 69,
+    "unseen_to_both": 829
+  },
+  "eligibility_proxy": "train or subject-known; real provider authorization is unknown",
+  "hit_sources": {
+    "A": {
+      "head artist match": 2,
+      "popular anchor": 93,
+      "popular fill": 2,
+      "recent head": 7
+    },
+    "B": {
+      "head artist match": 2,
+      "own session successor": 3,
+      "popular anchor": 93,
+      "popular fill": 2,
+      "recent local": 31
+    },
+    "C": {
+      "global session neighbor": 2,
+      "head artist match": 2,
+      "own session successor": 3,
+      "popular anchor": 93,
+      "popular fill": 2,
+      "recent local": 31
+    }
+  },
+  "hits_by_ceiling_class": {
+    "head": {
+      "A": 104,
+      "B": 104,
+      "C": 106
+    },
+    "local_only": {
+      "B": 10,
+      "C": 10
+    },
+    "other_train": {
+      "B": 17,
+      "C": 17
+    }
+  },
+  "outcomes": {
+    "discovery": {
+      "all": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 2,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 42,
+          "B": 42,
+          "C": 44,
+          "ceiling": 106
+        },
+        "listeners": 862,
+        "macro": {
+          "A": [
+            0.03644624903325599,
+            0.024939578499613303,
+            0.04911301237432326
+          ],
+          "B": [
+            0.03644624903325599,
+            0.024939578499613303,
+            0.04911301237432326
+          ],
+          "C": [
+            0.03789636504253673,
+            0.025715390564578496,
+            0.05046403712296984
+          ],
+          "ceiling": [
+            0.09889791183294663,
+            0.08081254833720031,
+            0.11872099767981435
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0014501160092807424,
+          0.0,
+          0.004060324825986079
+        ],
+        "paired_C_minus_B": [
+          0.0014501160092807424,
+          0.0,
+          0.004060324825986079
+        ],
+        "queries": 1024
+      },
+      "cold": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 5,
+          "B": 5,
+          "C": 5,
+          "ceiling": 28
+        },
+        "listeners": 311,
+        "macro": {
+          "A": [
+            0.01607717041800643,
+            0.003215434083601286,
+            0.028938906752411574
+          ],
+          "B": [
+            0.01607717041800643,
+            0.003215434083601286,
+            0.028938906752411574
+          ],
+          "C": [
+            0.01607717041800643,
+            0.003215434083601286,
+            0.028938906752411574
+          ],
+          "ceiling": [
+            0.09003215434083602,
+            0.06109324758842444,
+            0.12540192926045016
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_B": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "queries": 311
+      },
+      "first_or_long_gap": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 28,
+          "B": 28,
+          "C": 28,
+          "ceiling": 74
+        },
+        "listeners": 709,
+        "macro": {
+          "A": [
+            0.039492242595204514,
+            0.02538787023977433,
+            0.05500705218617771
+          ],
+          "B": [
+            0.039492242595204514,
+            0.02538787023977433,
+            0.05500705218617771
+          ],
+          "C": [
+            0.039492242595204514,
+            0.02538787023977433,
+            0.05500705218617771
+          ],
+          "ceiling": [
+            0.10437235543018336,
+            0.08318053596614951,
+            0.12552891396332863
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_B": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "queries": 709
+      },
+      "in_session": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 2,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 14,
+          "B": 14,
+          "C": 16,
+          "ceiling": 32
+        },
+        "listeners": 277,
+        "macro": {
+          "A": [
+            0.037304452466907334,
+            0.018050541516245487,
+            0.05956678700361011
+          ],
+          "B": [
+            0.037304452466907334,
+            0.018050541516245487,
+            0.05956678700361011
+          ],
+          "C": [
+            0.04181708784596871,
+            0.021660649819494584,
+            0.06529031287605291
+          ],
+          "ceiling": [
+            0.09356197352587244,
+            0.061966004813477735,
+            0.12815884476534295
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.004512635379061372,
+          0.0,
+          0.01263537906137184
+        ],
+        "paired_C_minus_B": [
+          0.004512635379061372,
+          0.0,
+          0.01263537906137184
+        ],
+        "queries": 315
+      },
+      "new_artist": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 1,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 8,
+          "B": 8,
+          "C": 9,
+          "ceiling": 66
+        },
+        "listeners": 698,
+        "macro": {
+          "A": [
+            0.010744985673352435,
+            0.004297994269340974,
+            0.01862464183381089
+          ],
+          "B": [
+            0.010744985673352435,
+            0.004297994269340974,
+            0.01862464183381089
+          ],
+          "C": [
+            0.012177650429799427,
+            0.00501432664756447,
+            0.020773638968481375
+          ],
+          "ceiling": [
+            0.083810888252149,
+            0.06375358166189111,
+            0.10386819484240688
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0014326647564469914,
+          0.0,
+          0.004297994269340974
+        ],
+        "paired_C_minus_B": [
+          0.0014326647564469914,
+          0.0,
+          0.004297994269340974
+        ],
+        "queries": 775
+      },
+      "new_track": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 2,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 42,
+          "B": 42,
+          "C": 44,
+          "ceiling": 106
+        },
+        "listeners": 804,
+        "macro": {
+          "A": [
+            0.04259950248756219,
+            0.029228855721393034,
+            0.05721393034825871
+          ],
+          "B": [
+            0.04259950248756219,
+            0.029228855721393034,
+            0.05721393034825871
+          ],
+          "C": [
+            0.04446517412935323,
+            0.031086753731343286,
+            0.05939054726368159
+          ],
+          "ceiling": [
+            0.11017827529021558,
+            0.09058872305140961,
+            0.13111784825870645
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0018656716417910447,
+          0.0,
+          0.004975124378109453
+        ],
+        "paired_C_minus_B": [
+          0.0018656716417910447,
+          0.0,
+          0.004975124378109453
+        ],
+        "queries": 935
+      },
+      "prior_artist": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 1,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 34,
+          "B": 34,
+          "C": 35,
+          "ceiling": 40
+        },
+        "listeners": 206,
+        "macro": {
+          "A": [
+            0.12864077669902912,
+            0.08495145631067962,
+            0.17233009708737865
+          ],
+          "B": [
+            0.12864077669902912,
+            0.08495145631067962,
+            0.17233009708737865
+          ],
+          "C": [
+            0.12985436893203883,
+            0.08613470873786408,
+            0.17354368932038836
+          ],
+          "ceiling": [
+            0.14603559870550162,
+            0.10113268608414239,
+            0.19255663430420714
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0012135922330097086,
+          0.0,
+          0.0036407766990291263
+        ],
+        "paired_C_minus_B": [
+          0.0012135922330097086,
+          0.0,
+          0.0036407766990291263
+        ],
+        "queries": 249
+      },
+      "repeat": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0
+          },
+          "added C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0
+          }
+        },
+        "hits": {
+          "A": 0,
+          "B": 0,
+          "C": 0,
+          "ceiling": 0
+        },
+        "listeners": 71,
+        "macro": {
+          "A": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "B": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "C": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ceiling": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_B": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "queries": 89
+      },
+      "sparse": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 9,
+          "B": 9,
+          "C": 9,
+          "ceiling": 24
+        },
+        "listeners": 241,
+        "macro": {
+          "A": [
+            0.03319502074688797,
+            0.012448132780082987,
+            0.056016597510373446
+          ],
+          "B": [
+            0.03319502074688797,
+            0.012448132780082987,
+            0.056016597510373446
+          ],
+          "C": [
+            0.03319502074688797,
+            0.012448132780082987,
+            0.056016597510373446
+          ],
+          "ceiling": [
+            0.08713692946058091,
+            0.05394190871369295,
+            0.12448132780082988
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_B": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "queries": 261
+      },
+      "warm": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 2,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 28,
+          "B": 28,
+          "C": 30,
+          "ceiling": 54
+        },
+        "listeners": 367,
+        "macro": {
+          "A": [
+            0.05722070844686648,
+            0.035422343324250684,
+            0.08041553133514967
+          ],
+          "B": [
+            0.05722070844686648,
+            0.035422343324250684,
+            0.08041553133514967
+          ],
+          "C": [
+            0.060626702997275204,
+            0.0388283378746594,
+            0.08448569482288819
+          ],
+          "ceiling": [
+            0.1139872842870118,
+            0.08446866485013624,
+            0.14509536784741145
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0034059945504087193,
+          0.0,
+          0.009553814713896365
+        ],
+        "paired_C_minus_B": [
+          0.0034059945504087193,
+          0.0,
+          0.009553814713896365
+        ],
+        "queries": 452
+      }
+    },
+    "home": {
+      "all": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 10,
+            "other_train": 17,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 2,
+            "local_only": 10,
+            "other_train": 17,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 104,
+          "B": 131,
+          "C": 133,
+          "ceiling": 195
+        },
+        "listeners": 862,
+        "macro": {
+          "A": [
+            0.0867169373549884,
+            0.06786542923433875,
+            0.1058584686774942
+          ],
+          "B": [
+            0.11088553750966744,
+            0.09077001160092808,
+            0.13187354988399064
+          ],
+          "C": [
+            0.11233565351894818,
+            0.09183826372776488,
+            0.1331279002320185
+          ],
+          "ceiling": [
+            0.17333720030935806,
+            0.14936194895591648,
+            0.1984749613302397
+          ]
+        },
+        "paired_B_minus_A": [
+          0.02416860015467904,
+          0.014501160092807424,
+          0.035189481825212685
+        ],
+        "paired_C_minus_A": [
+          0.025618716163959783,
+          0.015661252900232018,
+          0.03654292343387471
+        ],
+        "paired_C_minus_B": [
+          0.0014501160092807424,
+          0.0,
+          0.004060324825986079
+        ],
+        "queries": 1024
+      },
+      "cold": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 5,
+          "B": 5,
+          "C": 5,
+          "ceiling": 28
+        },
+        "listeners": 311,
+        "macro": {
+          "A": [
+            0.01607717041800643,
+            0.003215434083601286,
+            0.028938906752411574
+          ],
+          "B": [
+            0.01607717041800643,
+            0.003215434083601286,
+            0.028938906752411574
+          ],
+          "C": [
+            0.01607717041800643,
+            0.003215434083601286,
+            0.028938906752411574
+          ],
+          "ceiling": [
+            0.09003215434083602,
+            0.06109324758842444,
+            0.12540192926045016
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_B": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "queries": 311
+      },
+      "first_or_long_gap": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "other_train": 12,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 0,
+            "other_train": 12,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 57,
+          "B": 69,
+          "C": 69,
+          "ceiling": 115
+        },
+        "listeners": 709,
+        "macro": {
+          "A": [
+            0.08039492242595205,
+            0.06064880112834979,
+            0.10155148095909731
+          ],
+          "B": [
+            0.09732016925246827,
+            0.076163610719323,
+            0.11988716502115655
+          ],
+          "C": [
+            0.09732016925246827,
+            0.076163610719323,
+            0.11988716502115655
+          ],
+          "ceiling": [
+            0.1622002820874471,
+            0.13540197461212977,
+            0.19040902679830748
+          ]
+        },
+        "paired_B_minus_A": [
+          0.01692524682651622,
+          0.00846262341325811,
+          0.02679830747531735
+        ],
+        "paired_C_minus_A": [
+          0.01692524682651622,
+          0.00846262341325811,
+          0.02679830747531735
+        ],
+        "paired_C_minus_B": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "queries": 709
+      },
+      "in_session": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 10,
+            "other_train": 5,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 2,
+            "local_only": 10,
+            "other_train": 5,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 47,
+          "B": 62,
+          "C": 64,
+          "ceiling": 80
+        },
+        "listeners": 277,
+        "macro": {
+          "A": [
+            0.1299638989169675,
+            0.09264440433212996,
+            0.17148014440433212
+          ],
+          "B": [
+            0.18231046931407943,
+            0.13898916967509026,
+            0.22743682310469315
+          ],
+          "C": [
+            0.18682310469314078,
+            0.14168170878459685,
+            0.2319494584837545
+          ],
+          "ceiling": [
+            0.23856799037304452,
+            0.19043321299638988,
+            0.2888086642599278
+          ]
+        },
+        "paired_B_minus_A": [
+          0.052346570397111915,
+          0.02707581227436823,
+          0.07942238267148015
+        ],
+        "paired_C_minus_A": [
+          0.05685920577617329,
+          0.030685920577617327,
+          0.08574007220216606
+        ],
+        "paired_C_minus_B": [
+          0.004512635379061372,
+          0.0,
+          0.01263537906137184
+        ],
+        "queries": 315
+      },
+      "new_artist": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 1,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 8,
+          "B": 8,
+          "C": 9,
+          "ceiling": 66
+        },
+        "listeners": 698,
+        "macro": {
+          "A": [
+            0.010744985673352435,
+            0.004297994269340974,
+            0.01862464183381089
+          ],
+          "B": [
+            0.010744985673352435,
+            0.004297994269340974,
+            0.01862464183381089
+          ],
+          "C": [
+            0.012177650429799427,
+            0.00501432664756447,
+            0.020773638968481375
+          ],
+          "ceiling": [
+            0.083810888252149,
+            0.06375358166189111,
+            0.10386819484240688
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0014326647564469914,
+          0.0,
+          0.004297994269340974
+        ],
+        "paired_C_minus_B": [
+          0.0014326647564469914,
+          0.0,
+          0.004297994269340974
+        ],
+        "queries": 775
+      },
+      "new_track": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 2,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 42,
+          "B": 42,
+          "C": 44,
+          "ceiling": 106
+        },
+        "listeners": 804,
+        "macro": {
+          "A": [
+            0.04259950248756219,
+            0.029228855721393034,
+            0.05721393034825871
+          ],
+          "B": [
+            0.04259950248756219,
+            0.029228855721393034,
+            0.05721393034825871
+          ],
+          "C": [
+            0.04446517412935323,
+            0.031086753731343286,
+            0.05939054726368159
+          ],
+          "ceiling": [
+            0.11017827529021558,
+            0.09058872305140961,
+            0.13111784825870645
+          ]
+        },
+        "paired_B_minus_A": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_C_minus_A": [
+          0.0018656716417910447,
+          0.0,
+          0.004975124378109453
+        ],
+        "paired_C_minus_B": [
+          0.0018656716417910447,
+          0.0,
+          0.004975124378109453
+        ],
+        "queries": 935
+      },
+      "prior_artist": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 10,
+            "other_train": 17,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 1,
+            "local_only": 10,
+            "other_train": 17,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 96,
+          "B": 123,
+          "C": 124,
+          "ceiling": 129
+        },
+        "listeners": 206,
+        "macro": {
+          "A": [
+            0.34061488673139156,
+            0.27831715210355984,
+            0.40455097087378633
+          ],
+          "B": [
+            0.45145631067961167,
+            0.3850930420711974,
+            0.5170105177993526
+          ],
+          "C": [
+            0.4526699029126214,
+            0.3851132686084142,
+            0.518213996763754
+          ],
+          "ceiling": [
+            0.46885113268608414,
+            0.4004753236245955,
+            0.5347997572815534
+          ]
+        },
+        "paired_B_minus_A": [
+          0.11084142394822005,
+          0.07200647249190938,
+          0.15372168284789642
+        ],
+        "paired_C_minus_A": [
+          0.11205501618122977,
+          0.0728054207119741,
+          0.15453074433656958
+        ],
+        "paired_C_minus_B": [
+          0.0012135922330097086,
+          0.0,
+          0.0036407766990291263
+        ],
+        "queries": 249
+      },
+      "repeat": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 10,
+            "other_train": 17
+          },
+          "added C": {
+            "head": 0,
+            "local_only": 10,
+            "other_train": 17
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0
+          }
+        },
+        "hits": {
+          "A": 62,
+          "B": 89,
+          "C": 89,
+          "ceiling": 89
+        },
+        "listeners": 71,
+        "macro": {
+          "A": [
+            0.6690140845070423,
+            0.5633802816901409,
+            0.7746478873239436
+          ],
+          "B": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "C": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "ceiling": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "paired_B_minus_A": [
+          0.33098591549295775,
+          0.22535211267605634,
+          0.43661971830985913
+        ],
+        "paired_C_minus_A": [
+          0.33098591549295775,
+          0.22535211267605634,
+          0.43661971830985913
+        ],
+        "paired_C_minus_B": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "queries": 89
+      },
+      "sparse": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 4,
+            "other_train": 4,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 0,
+            "local_only": 4,
+            "other_train": 4,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 12,
+          "B": 20,
+          "C": 20,
+          "ceiling": 35
+        },
+        "listeners": 241,
+        "macro": {
+          "A": [
+            0.043568464730290454,
+            0.02074688796680498,
+            0.07053941908713693
+          ],
+          "B": [
+            0.07468879668049792,
+            0.043568464730290454,
+            0.1078838174273859
+          ],
+          "C": [
+            0.07468879668049792,
+            0.043568464730290454,
+            0.1078838174273859
+          ],
+          "ceiling": [
+            0.12863070539419086,
+            0.08921161825726141,
+            0.17219917012448133
+          ]
+        },
+        "paired_B_minus_A": [
+          0.03112033195020747,
+          0.012448132780082987,
+          0.05394190871369295
+        ],
+        "paired_C_minus_A": [
+          0.03112033195020747,
+          0.012448132780082987,
+          0.05394190871369295
+        ],
+        "paired_C_minus_B": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "queries": 261
+      },
+      "warm": {
+        "added_and_lost_structural_counts": {
+          "added B": {
+            "head": 0,
+            "local_only": 6,
+            "other_train": 13,
+            "unseen_to_both": 0
+          },
+          "added C": {
+            "head": 2,
+            "local_only": 6,
+            "other_train": 13,
+            "unseen_to_both": 0
+          },
+          "lost B": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          },
+          "lost C": {
+            "head": 0,
+            "local_only": 0,
+            "other_train": 0,
+            "unseen_to_both": 0
+          }
+        },
+        "hits": {
+          "A": 87,
+          "B": 106,
+          "C": 108,
+          "ceiling": 132
+        },
+        "listeners": 367,
+        "macro": {
+          "A": [
+            0.16893732970027248,
+            0.13215258855585832,
+            0.20711852861035404
+          ],
+          "B": [
+            0.20663033605812897,
+            0.16621253405994552,
+            0.2475022706630336
+          ],
+          "C": [
+            0.21003633060853769,
+            0.1696128519527702,
+            0.25204927338782923
+          ],
+          "ceiling": [
+            0.2633969118982743,
+            0.21979450499545863,
+            0.30995685740236145
+          ]
+        },
+        "paired_B_minus_A": [
+          0.03769300635785649,
+          0.020435967302452316,
+          0.05767484105358764
+        ],
+        "paired_C_minus_A": [
+          0.04109900090826521,
+          0.023841961852861037,
+          0.06154064486830151
+        ],
+        "paired_C_minus_B": [
+          0.0034059945504087193,
+          0.0,
+          0.009553814713896365
+        ],
+        "queries": 452
+      }
+    }
+  },
+  "overlap_pattern": {
+    "ABC": 104,
+    "BC": 27,
+    "C": 2,
+    "none": 891
+  },
+  "pool_empty": {
+    "A": {
+      "empty": 0
+    },
+    "B": {
+      "empty": 0
+    },
+    "C": {
+      "empty": 0
+    }
+  },
+  "pool_size_range": {
+    "A": [
+      256,
+      256
+    ],
+    "B": [
+      256,
+      256
+    ],
+    "C": [
+      256,
+      256
+    ]
+  },
+  "possible_queries": 2176,
+  "source_prefixes": [
+    {
+      "archive": "2818-20261130-000002",
+      "in_24h": 3263,
+      "kept": 3263,
+      "largest_share": 0.006742261722341404,
+      "listeners": 1629,
+      "prefix_sha256": "bc56753da2d84ecb527672d2990f9b2fdcca15131e1f9d3627801286a56215c1",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 149,
+      "unambiguous": 59667
+    },
+    {
+      "archive": "2820-20261201-000003",
+      "in_24h": 3888,
+      "kept": 3885,
+      "largest_share": 0.010296010296010296,
+      "listeners": 1708,
+      "prefix_sha256": "213d5f5cdf4e07b048785ff4e4142a1257581c664e0ffd759ea26a9b8f8f61a4",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 153,
+      "unambiguous": 57742
+    },
+    {
+      "archive": "2824-20261202-000003",
+      "in_24h": 9019,
+      "kept": 8945,
+      "largest_share": 0.004471771939631079,
+      "listeners": 2401,
+      "prefix_sha256": "cd66dda3bf509e297053e00cd91daae252083cd51e51a17a44da3ef0c68af509",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 418,
+      "unambiguous": 57171
+    },
+    {
+      "archive": "2826-20261203-000002",
+      "in_24h": 6295,
+      "kept": 6295,
+      "largest_share": 0.00619539316918189,
+      "listeners": 2139,
+      "prefix_sha256": "c0780f25180b5cc3b55372ae01a09834484790ceaf7a81f5b2367edc87633af9",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 301,
+      "unambiguous": 59371
+    },
+    {
+      "archive": "2828-20261204-000003",
+      "in_24h": 2176,
+      "kept": 2176,
+      "largest_share": 0.00505514705882353,
+      "listeners": 1491,
+      "prefix_sha256": "6af8a511728559eb7fb04b91c7903f151e50c5c4f4b7164dcef7a9aa126e18f0",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 87,
+      "unambiguous": 59935
+    }
+  ],
+  "train_artists": 9971,
+  "train_events": 22388,
+  "train_tracks": 18222
+}

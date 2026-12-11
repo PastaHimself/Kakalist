@@ -2,6 +2,12 @@
 
 **This is an external positive-listen proxy, not a feature launch decision or a comparison with Spotify.** It tests local candidate reranking with an impoverished offline candidate source; it does not measure phone latency, battery or actual Home responsiveness. Find the public chart benchmark for pagination elsewhere; it measures different work.
 
+## Follow-up: retrieval versus ranking
+
+On the same development sample, a local replay/session pool retrieved **131 rather than 104** of the 1,024 next tracks at a fixed 256 candidates. All 27 additional targets were repeats. With the same simple replay ranking, **92 rather than 66** targets reached the top ten; all 26 extra hits were repeats. Discovery did not improve: both pools included 42 Discovery targets and no tested ranking placed a first-time artist in the top ten on this sample. The existing seed-excluding scorer stayed at 27 top-ten hits. This supports testing an explicitly labeled familiar shelf, **not replacing Discovery or enabling any new default**. The final holdout remains sealed.
+
+[Candidate retrieval results and controls](retrieval/RESULTS.md) · [Ranking comparison](retrieval/RANK-SANITY.md) · [Retrieval protocol](retrieval/PROTOCOL.md) · [Ranking protocol](retrieval/RANK-SANITY-PROTOCOL.md).
+
 ## Reproduce
 
 Linux, Python 3.13 (tested), NumPy 2.2.4, standard-library HTTPS and the system zstd command. Exact same release IDs, prefix lengths, time cutoffs, seed 1741 and native code are important. One core recommended. No service credentials, audio, external model downloads or raw-listen uploads. The Rust executable receives per-query dense fiction-like keys, never real identifiers.

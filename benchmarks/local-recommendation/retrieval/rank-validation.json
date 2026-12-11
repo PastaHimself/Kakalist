@@ -1,0 +1,862 @@
+{
+  "outcomes": {
+    "all": {
+      "listeners": 862,
+      "paired": {
+        "A_replay minus A_seed": {
+          "ndcg10": [
+            0.02179952055687637,
+            0.011758263065886378,
+            0.03298613361888107
+          ],
+          "recall10": [
+            0.029292343387470998,
+            0.013531999226604793,
+            0.04582366589327146
+          ]
+        },
+        "B_replay minus A_replay": {
+          "ndcg10": [
+            0.015376596720221056,
+            0.00843229609311768,
+            0.02350581924397351
+          ],
+          "recall10": [
+            0.023008507347254445,
+            0.013921113689095127,
+            0.033642691415313224
+          ]
+        },
+        "B_replay minus B_seed": {
+          "ndcg10": [
+            0.03717611727709743,
+            0.02520373398711806,
+            0.0504221912969005
+          ],
+          "recall10": [
+            0.052300850734725436,
+            0.034222737819025524,
+            0.07125628383604017
+          ]
+        },
+        "B_seed minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "queries": 1024,
+      "scores": {
+        "A_replay": {
+          "absolute_hits10": 66,
+          "macro": {
+            "mrr10": 0.026920713180864,
+            "ndcg10": 0.03333429029951846,
+            "recall10": 0.05394431554524362,
+            "top10_artist_diversity": 0.305810131477189,
+            "top10_new_artist_rate": 0.9036832946635723,
+            "top10_repeat_rate": 0.07999806651198771
+          }
+        },
+        "A_seed": {
+          "absolute_hits10": 27,
+          "macro": {
+            "mrr10": 0.007528634036754686,
+            "ndcg10": 0.011534769742642094,
+            "recall10": 0.024651972157772623,
+            "top10_artist_diversity": 0.2917923433874748,
+            "top10_new_artist_rate": 0.8540409899458611,
+            "top10_repeat_rate": 8.700696055684455e-05
+          }
+        },
+        "B_replay": {
+          "absolute_hits10": 92,
+          "macro": {
+            "mrr10": 0.0400225113247155,
+            "ndcg10": 0.0487108870197395,
+            "recall10": 0.07695282289249808,
+            "top10_artist_diversity": 0.4338901778809006,
+            "top10_new_artist_rate": 0.6461581593194117,
+            "top10_repeat_rate": 0.34100348027842226
+          }
+        },
+        "B_seed": {
+          "absolute_hits10": 27,
+          "macro": {
+            "mrr10": 0.007528634036754686,
+            "ndcg10": 0.011534769742642094,
+            "recall10": 0.024651972157772623,
+            "top10_artist_diversity": 0.2917923433874748,
+            "top10_new_artist_rate": 0.8540409899458611,
+            "top10_repeat_rate": 8.700696055684455e-05
+          }
+        }
+      }
+    },
+    "cold": {
+      "listeners": 311,
+      "paired": {
+        "A_replay minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "B_replay minus A_replay": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "B_replay minus B_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "B_seed minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "queries": 311,
+      "scores": {
+        "A_replay": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.2999999999999983,
+            "top10_new_artist_rate": 1.0,
+            "top10_repeat_rate": 0.0
+          }
+        },
+        "A_seed": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.2999999999999983,
+            "top10_new_artist_rate": 1.0,
+            "top10_repeat_rate": 0.0
+          }
+        },
+        "B_replay": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.2999999999999983,
+            "top10_new_artist_rate": 1.0,
+            "top10_repeat_rate": 0.0
+          }
+        },
+        "B_seed": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.2999999999999983,
+            "top10_new_artist_rate": 1.0,
+            "top10_repeat_rate": 0.0
+          }
+        }
+      }
+    },
+    "new_artist": {
+      "listeners": 698,
+      "paired": {
+        "A_replay minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "B_replay minus A_replay": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "B_replay minus B_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "B_seed minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "queries": 775,
+      "scores": {
+        "A_replay": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.3053008595988569,
+            "top10_new_artist_rate": 0.9706303724928359,
+            "top10_repeat_rate": 0.02378223495702005
+          }
+        },
+        "A_seed": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.302220630372496,
+            "top10_new_artist_rate": 0.9265759312320907,
+            "top10_repeat_rate": 0.0
+          }
+        },
+        "B_replay": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.4335434574976155,
+            "top10_new_artist_rate": 0.7303438395415469,
+            "top10_repeat_rate": 0.26550143266475623
+          }
+        },
+        "B_seed": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.302220630372496,
+            "top10_new_artist_rate": 0.9265759312320907,
+            "top10_repeat_rate": 0.0
+          }
+        }
+      }
+    },
+    "new_track": {
+      "listeners": 804,
+      "paired": {
+        "A_replay minus A_seed": {
+          "ndcg10": [
+            -0.010773433422462297,
+            -0.015378740940296723,
+            -0.006565701056195599
+          ],
+          "recall10": [
+            -0.021766169154228857,
+            -0.03233830845771144,
+            -0.012437810945273632
+          ]
+        },
+        "B_replay minus A_replay": {
+          "ndcg10": [
+            -3.787444507165601e-05,
+            -9.633881948192146e-05,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "B_replay minus B_seed": {
+          "ndcg10": [
+            -0.01081130786753395,
+            -0.015431878536839284,
+            -0.00661322972358367
+          ],
+          "recall10": [
+            -0.021766169154228857,
+            -0.03233830845771144,
+            -0.012437810945273632
+          ]
+        },
+        "B_seed minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "queries": 935,
+      "scores": {
+        "A_replay": {
+          "absolute_hits10": 8,
+          "macro": {
+            "mrr10": 0.0013705036326304982,
+            "ndcg10": 0.0026541837417289283,
+            "recall10": 0.007151741293532339,
+            "top10_artist_diversity": 0.3058768656716457,
+            "top10_new_artist_rate": 0.937655472636815,
+            "top10_repeat_rate": 0.04816542288557216
+          }
+        },
+        "A_seed": {
+          "absolute_hits10": 27,
+          "macro": {
+            "mrr10": 0.008700544894574747,
+            "ndcg10": 0.013427617164191224,
+            "recall10": 0.028917910447761194,
+            "top10_artist_diversity": 0.29776119402985446,
+            "top10_new_artist_rate": 0.8861733001658362,
+            "top10_repeat_rate": 6.218905472636817e-05
+          }
+        },
+        "B_replay": {
+          "absolute_hits10": 8,
+          "macro": {
+            "mrr10": 0.0013336097291321172,
+            "ndcg10": 0.002616309296657272,
+            "recall10": 0.007151741293532339,
+            "top10_artist_diversity": 0.4391127694859071,
+            "top10_new_artist_rate": 0.6759390547263678,
+            "top10_repeat_rate": 0.3128669154228853
+          }
+        },
+        "B_seed": {
+          "absolute_hits10": 27,
+          "macro": {
+            "mrr10": 0.008700544894574747,
+            "ndcg10": 0.013427617164191224,
+            "recall10": 0.028917910447761194,
+            "top10_artist_diversity": 0.29776119402985446,
+            "top10_new_artist_rate": 0.8861733001658362,
+            "top10_repeat_rate": 6.218905472636817e-05
+          }
+        }
+      }
+    },
+    "prior_artist": {
+      "listeners": 206,
+      "paired": {
+        "A_replay minus A_seed": {
+          "ndcg10": [
+            0.09194624207090503,
+            0.05063988873372463,
+            0.13644841134193023
+          ],
+          "recall10": [
+            0.12419093851132686,
+            0.05744336569579288,
+            0.19336569579288024
+          ]
+        },
+        "B_replay minus A_replay": {
+          "ndcg10": [
+            0.07312374386892873,
+            0.04244567651919631,
+            0.10894029602521013
+          ],
+          "recall10": [
+            0.10598705501618122,
+            0.06715210355987054,
+            0.14886731391585759
+          ]
+        },
+        "B_replay minus B_seed": {
+          "ndcg10": [
+            0.1650699859398337,
+            0.11575679603224358,
+            0.21988741807590648
+          ],
+          "recall10": [
+            0.2301779935275081,
+            0.1521035598705502,
+            0.308252427184466
+          ]
+        },
+        "B_seed minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "queries": 249,
+      "scores": {
+        "A_replay": {
+          "absolute_hits10": 66,
+          "macro": {
+            "mrr10": 0.11331740894847693,
+            "ndcg10": 0.14064538437641222,
+            "recall10": 0.22855987055016183,
+            "top10_artist_diversity": 0.3065533980582517,
+            "top10_new_artist_rate": 0.6774271844660192,
+            "top10_repeat_rate": 0.26723300970873803
+          }
+        },
+        "A_seed": {
+          "absolute_hits10": 27,
+          "macro": {
+            "mrr10": 0.03170557867159809,
+            "ndcg10": 0.04869914230550724,
+            "recall10": 0.10436893203883495,
+            "top10_artist_diversity": 0.2554207119741098,
+            "top10_new_artist_rate": 0.607766990291262,
+            "top10_repeat_rate": 0.0004045307443365696
+          }
+        },
+        "B_replay": {
+          "absolute_hits10": 92,
+          "macro": {
+            "mrr10": 0.1766062438999332,
+            "ndcg10": 0.21376912824534097,
+            "recall10": 0.334546925566343,
+            "top10_artist_diversity": 0.43292880258899635,
+            "top10_new_artist_rate": 0.3470064724919093,
+            "top10_repeat_rate": 0.6083333333333327
+          }
+        },
+        "B_seed": {
+          "absolute_hits10": 27,
+          "macro": {
+            "mrr10": 0.03170557867159809,
+            "ndcg10": 0.04869914230550724,
+            "recall10": 0.10436893203883495,
+            "top10_artist_diversity": 0.2554207119741098,
+            "top10_new_artist_rate": 0.607766990291262,
+            "top10_repeat_rate": 0.0004045307443365696
+          }
+        }
+      }
+    },
+    "repeat": {
+      "listeners": 71,
+      "paired": {
+        "A_replay minus A_seed": {
+          "ndcg10": [
+            0.4149378282813036,
+            0.331358713774663,
+            0.5023217529172846
+          ],
+          "recall10": [
+            0.636150234741784,
+            0.5305164319248826,
+            0.7417840375586854
+          ]
+        },
+        "B_replay minus A_replay": {
+          "ndcg10": [
+            0.2163161151400505,
+            0.12827799394081824,
+            0.30603320641959775
+          ],
+          "recall10": [
+            0.31690140845070425,
+            0.2112676056338028,
+            0.4227112676056328
+          ]
+        },
+        "B_replay minus B_seed": {
+          "ndcg10": [
+            0.6312539434213542,
+            0.5644271424395524,
+            0.6978568976542469
+          ],
+          "recall10": [
+            0.9530516431924884,
+            0.9061032863849765,
+            0.9906103286384976
+          ]
+        },
+        "B_seed minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "queries": 89,
+      "scores": {
+        "A_replay": {
+          "absolute_hits10": 58,
+          "macro": {
+            "mrr10": 0.34469315895372243,
+            "ndcg10": 0.4149378282813036,
+            "recall10": 0.6361502347417841,
+            "top10_artist_diversity": 0.3084507042253521,
+            "top10_new_artist_rate": 0.4225352112676057,
+            "top10_repeat_rate": 0.5225352112676057
+          }
+        },
+        "A_seed": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.21056338028169014,
+            "top10_new_artist_rate": 0.4042253521126761,
+            "top10_repeat_rate": 0.0014084507042253522
+          }
+        },
+        "B_replay": {
+          "absolute_hits10": 84,
+          "macro": {
+            "mrr10": 0.5307036664431032,
+            "ndcg10": 0.6312539434213543,
+            "recall10": 0.9530516431924881,
+            "top10_artist_diversity": 0.37676056338028163,
+            "top10_new_artist_rate": 0.2295774647887324,
+            "top10_repeat_rate": 0.7253521126760565
+          }
+        },
+        "B_seed": {
+          "absolute_hits10": 0,
+          "macro": {
+            "mrr10": 0.0,
+            "ndcg10": 0.0,
+            "recall10": 0.0,
+            "top10_artist_diversity": 0.21056338028169014,
+            "top10_new_artist_rate": 0.4042253521126761,
+            "top10_repeat_rate": 0.0014084507042253522
+          }
+        }
+      }
+    },
+    "sparse": {
+      "listeners": 241,
+      "paired": {
+        "A_replay minus A_seed": {
+          "ndcg10": [
+            0.0026037185815170148,
+            -0.00785851165453733,
+            0.014728151155485068
+          ],
+          "recall10": [
+            0.002074688796680498,
+            -0.014522821576763486,
+            0.01867219917012448
+          ]
+        },
+        "B_replay minus A_replay": {
+          "ndcg10": [
+            0.031010788172332614,
+            0.012229045224333272,
+            0.05383236493581809
+          ],
+          "recall10": [
+            0.03112033195020747,
+            0.012448132780082987,
+            0.05394190871369295
+          ]
+        },
+        "B_replay minus B_seed": {
+          "ndcg10": [
+            0.033614506753849624,
+            0.011219195726311915,
+            0.05769046016705848
+          ],
+          "recall10": [
+            0.03319502074688797,
+            0.006224066390041493,
+            0.06016597510373444
+          ]
+        },
+        "B_seed minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "queries": 261,
+      "scores": {
+        "A_replay": {
+          "absolute_hits10": 6,
+          "macro": {
+            "mrr10": 0.010546334716459197,
+            "ndcg10": 0.013481313061503714,
+            "recall10": 0.022821576763485476,
+            "top10_artist_diversity": 0.29958506224066256,
+            "top10_new_artist_rate": 0.9614107883817428,
+            "top10_repeat_rate": 0.016597510373443987
+          }
+        },
+        "A_seed": {
+          "absolute_hits10": 5,
+          "macro": {
+            "mrr10": 0.007969439504709214,
+            "ndcg10": 0.010877594479986697,
+            "recall10": 0.02074688796680498,
+            "top10_artist_diversity": 0.29170124481327675,
+            "top10_new_artist_rate": 0.9037344398340253,
+            "top10_repeat_rate": 0.0
+          }
+        },
+        "B_replay": {
+          "absolute_hits10": 14,
+          "macro": {
+            "mrr10": 0.04156293222683264,
+            "ndcg10": 0.044492101233836324,
+            "recall10": 0.05394190871369295,
+            "top10_artist_diversity": 0.3398340248962647,
+            "top10_new_artist_rate": 0.8134854771784251,
+            "top10_repeat_rate": 0.16535269709543607
+          }
+        },
+        "B_seed": {
+          "absolute_hits10": 5,
+          "macro": {
+            "mrr10": 0.007969439504709214,
+            "ndcg10": 0.010877594479986697,
+            "recall10": 0.02074688796680498,
+            "top10_artist_diversity": 0.29170124481327675,
+            "top10_new_artist_rate": 0.9037344398340253,
+            "top10_repeat_rate": 0.0
+          }
+        }
+      }
+    },
+    "warm": {
+      "listeners": 367,
+      "paired": {
+        "A_replay minus A_seed": {
+          "ndcg10": [
+            0.049695609722258,
+            0.026777555571400484,
+            0.07433838009116697
+          ],
+          "recall10": [
+            0.0678928247048138,
+            0.0338272025431426,
+            0.10672683923705718
+          ]
+        },
+        "B_replay minus A_replay": {
+          "ndcg10": [
+            0.0170605623581676,
+            0.007496286580089005,
+            0.028994274494539504
+          ],
+          "recall10": [
+            0.034968210717529515,
+            0.018619436875567667,
+            0.05404178019981835
+          ]
+        },
+        "B_replay minus B_seed": {
+          "ndcg10": [
+            0.06675617208042559,
+            0.04282973970533319,
+            0.09401038792066267
+          ],
+          "recall10": [
+            0.10286103542234333,
+            0.06471389645776567,
+            0.14487965485921883
+          ]
+        },
+        "B_seed minus A_seed": {
+          "ndcg10": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "recall10": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "queries": 452,
+      "scores": {
+        "A_replay": {
+          "absolute_hits10": 60,
+          "macro": {
+            "mrr10": 0.05678766056831452,
+            "ndcg10": 0.0703730665037613,
+            "recall10": 0.1142143505903724,
+            "top10_artist_diversity": 0.3138964577656662,
+            "top10_new_artist_rate": 0.7927792915531338,
+            "top10_repeat_rate": 0.17915531335149884
+          }
+        },
+        "A_seed": {
+          "absolute_hits10": 22,
+          "macro": {
+            "mrr10": 0.01279032048786817,
+            "ndcg10": 0.020677456781503283,
+            "recall10": 0.04632152588555858,
+            "top10_artist_diversity": 0.2853542234332411,
+            "top10_new_artist_rate": 0.7089464123524075,
+            "top10_repeat_rate": 0.0002043596730245232
+          }
+        },
+        "B_replay": {
+          "absolute_hits10": 78,
+          "macro": {
+            "mrr10": 0.06850428182172051,
+            "ndcg10": 0.08743362886192889,
+            "recall10": 0.14918256130790192,
+            "top10_artist_diversity": 0.5923614895549498,
+            "top10_new_artist_rate": 0.26938237965485906,
+            "top10_repeat_rate": 0.7109990917347867
+          }
+        },
+        "B_seed": {
+          "absolute_hits10": 22,
+          "macro": {
+            "mrr10": 0.01279032048786817,
+            "ndcg10": 0.020677456781503283,
+            "recall10": 0.04632152588555858,
+            "top10_artist_diversity": 0.2853542234332411,
+            "top10_new_artist_rate": 0.7089464123524075,
+            "top10_repeat_rate": 0.0002043596730245232
+          }
+        }
+      }
+    }
+  },
+  "ranking": "RS1",
+  "source_prefixes": [
+    {
+      "archive": "2818-20261130-000002",
+      "in_24h": 3263,
+      "kept": 3263,
+      "largest_share": 0.006742261722341404,
+      "listeners": 1629,
+      "prefix_sha256": "bc56753da2d84ecb527672d2990f9b2fdcca15131e1f9d3627801286a56215c1",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 149,
+      "unambiguous": 59667
+    },
+    {
+      "archive": "2820-20261201-000003",
+      "in_24h": 3888,
+      "kept": 3885,
+      "largest_share": 0.010296010296010296,
+      "listeners": 1708,
+      "prefix_sha256": "213d5f5cdf4e07b048785ff4e4142a1257581c664e0ffd759ea26a9b8f8f61a4",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 153,
+      "unambiguous": 57742
+    },
+    {
+      "archive": "2824-20261202-000003",
+      "in_24h": 9019,
+      "kept": 8945,
+      "largest_share": 0.004471771939631079,
+      "listeners": 2401,
+      "prefix_sha256": "cd66dda3bf509e297053e00cd91daae252083cd51e51a17a44da3ef0c68af509",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 418,
+      "unambiguous": 57171
+    },
+    {
+      "archive": "2826-20261203-000002",
+      "in_24h": 6295,
+      "kept": 6295,
+      "largest_share": 0.00619539316918189,
+      "listeners": 2139,
+      "prefix_sha256": "c0780f25180b5cc3b55372ae01a09834484790ceaf7a81f5b2367edc87633af9",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 301,
+      "unambiguous": 59371
+    },
+    {
+      "archive": "2828-20261204-000003",
+      "in_24h": 2176,
+      "kept": 2176,
+      "largest_share": 0.00505514705882353,
+      "listeners": 1491,
+      "prefix_sha256": "6af8a511728559eb7fb04b91c7903f151e50c5c4f4b7164dcef7a9aa126e18f0",
+      "raw": 60000,
+      "strict_canonical_ytm_watch_rows_in_raw": 87,
+      "unambiguous": 59935
+    }
+  ]
+}
