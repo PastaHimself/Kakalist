@@ -2693,8 +2693,9 @@ class MusicService :
                     ),
                 error = playbackFailure,
             )
-            showPlaybackErrorToast(
-                errorReason ?: getString(Res.string.playback_unable_to_play_queued_track),
+            PlaybackSnackbarEvents.emit(
+                getString(R.string.playback_error_message, errorReason ?: getString(Res.string.playback_unable_to_play_queued_track)),
+                failedSongId = playbackSong.id, requestId = request.requestId,
             )
             if (shouldAdvanceAfterPlaybackFailure(
                     player.wantsPlayback,

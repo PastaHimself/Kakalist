@@ -820,6 +820,8 @@ fun PlayerScreen(
     onLyricsVisibleChange: (Boolean) -> Unit = {},
     isScreenVisible: Boolean = true,
     supportsLandscapeLyricsExpansion: Boolean = false,
+    inlineTrackFailure: String? = null,
+    onInlineTimelineVisible: ((Boolean) -> Unit)? = null,
 ) {
     val isPlayerContentVisible by remember(bottomSheetState) {
         derivedStateOf { bottomSheetState.value > bottomSheetState.collapsedBound && !bottomSheetState.isCollapsed }
@@ -1003,6 +1005,7 @@ fun PlayerScreen(
             )
 
     val playerType = Settings.shared.playerType
+    val handsetEdition = !isTv && playerType == PlayerType.MODERN && platform.playerShelfFinish != MiniPlayerFinish.STANDARD
     // Opt-in layout that moves the top bar actions into the bottom controls.
     val playerActionsAtBottom = Settings.shared.playerActionsAtBottom && playerType != PlayerType.CLASSIC
     val usesFullscreenThumbnail = playerThumbnailStyle == PlayerThumbnailStyle.FULLSCREEN
@@ -1228,7 +1231,7 @@ fun PlayerScreen(
             }
         }
 
-    val albumArtShape = RoundedCornerShape(PlayerArtworkCornerRadius)
+    val albumArtShape = RoundedCornerShape(if (handsetEdition) 18.dp else PlayerArtworkCornerRadius)
     val smallAlbumArtShape = if (isTv) albumArtShape else ComponentShapes.SmallThumbnailShape
     val albumArtBoundsTransform =
         remember(allowArtworkExpansion) {
@@ -2189,7 +2192,7 @@ fun PlayerScreen(
                                                                     maxLines = 1,
                                                                     modifier =
                                                                         Modifier.playbackMarquee(
-                                                                            iterations = if (LocalPlayerContentActive.current) 1 else 0,
+                                                                            iterations = if (!handsetEdition && LocalPlayerContentActive.current) 1 else 0,
                                                                             initialDelayMillis = 3000,
                                                                             velocity = 30.dp,
                                                                         ),
@@ -2632,37 +2635,20 @@ fun PlayerScreen(
                                                 Column(
                                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
-                                                    Text(
-                                                        text = displayedSong?.title ?: stringResource(Res.string.unknown),
-                                                        style =
-                                                            if (usesCanvasThumbnail) {
-                                                                MaterialTheme.typography.titleMedium
-                                                            } else {
-                                                                MaterialTheme.typography.titleLarge
-                                                            },
-                                                        fontWeight = FontWeight.Bold,
+                                                    PlayerEditionTrackTitle(
+                                                        title = displayedSong?.title ?: stringResource(Res.string.unknown),
+                                                        trackId = displayedSong?.id,
+                                                        active = LocalPlayerContentActive.current,
+                                                        stationary = handsetEdition,
+                                                        style = if (usesCanvasThumbnail) MaterialTheme.typography.titleMedium
+                                                            else MaterialTheme.typography.titleLarge,
                                                         color = metadataColor,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier =
-                                                            Modifier
-                                                                .clickable(enabled = displayedSong?.albumId != null) {
-                                                                    displayedSong?.albumId?.let(onNavigateToAlbum)
-                                                                }.then(
-                                                                    displayedSong?.let { song ->
-                                                                        rememberTrackMarquee(
-                                                                            trackId = song.id,
-                                                                            enabled = LocalPlayerContentActive.current,
-                                                                            initialDelayMillis = 3000L,
-                                                                        )
-                                                                    } ?: Modifier,
-                                                                ),
+                                                        onAlbum = displayedSong?.albumId?.let { id -> { onNavigateToAlbum(id) } },
                                                     )
                                                     PlayerArtistLine(
                                                         artists = displayedSong?.artists,
                                                         onNavigateToArtist = onNavigateToArtist,
-                                                        iterations = if (LocalPlayerContentActive.current) 1 else 0,
+                                                        iterations = if (!handsetEdition && LocalPlayerContentActive.current) 1 else 0,
                                                         style =
                                                             if (usesCanvasThumbnail) {
                                                                 MaterialTheme.typography.bodyMedium
@@ -2789,20 +2775,34 @@ fun PlayerScreen(
                                 ) {
                                     Column {
                                         Spacer(modifier = Modifier.height(12.dp))
-                                        PlayerProgressSlider(
-                                            viewModel = viewModel,
-                                            duration = duration,
-                                            isPlaying = isPlaying,
-                                            textBackgroundColor = metadataColor,
-                                            canSeek = !isListenTogetherGuest,
-                                            isCasting = castState.isConnected,
-                                            songId = currentSong?.id,
-                                            progressColor =
-                                                metadataColor.takeIf {
-                                                    currentArtworkContrast != null && playerType == PlayerType.MODERN
-                                                },
-                                            isLive = uiState.isLive || playbackResource?.isLive == true,
-                                        )
+                                        val claimTimeline = !isTv && !useLandscapeLayout && !queueCoversPlayer &&
+                                            isScreenVisible && bottomSheetState.isSettledExpanded &&
+                                            (!uiState.isLyricsExpanded || showControlsInFullscreen)
+                                        if (claimTimeline && onInlineTimelineVisible != null) {
+                                            DisposableEffect(onInlineTimelineVisible) {
+                                                onInlineTimelineVisible(true)
+                                                onDispose { onInlineTimelineVisible(false) }
+                                            }
+                                        }
+                                        HandsetTimeline(!isTv && platform.playerShelfFinish != MiniPlayerFinish.STANDARD,
+                                            duration, uiState.isLive || playbackResource?.isLive == true,
+                                            inlineTrackFailure.takeIf { claimTimeline && !isPlaying }, metadataColor) {
+                                            PlayerProgressSlider(
+                                                handsetEdition = handsetEdition,
+                                                viewModel = viewModel,
+                                                duration = duration,
+                                                isPlaying = isPlaying,
+                                                textBackgroundColor = metadataColor,
+                                                canSeek = !isListenTogetherGuest,
+                                                isCasting = castState.isConnected,
+                                                songId = currentSong?.id,
+                                                progressColor =
+                                                    metadataColor.takeIf {
+                                                        currentArtworkContrast != null && playerType == PlayerType.MODERN
+                                                    },
+                                                isLive = uiState.isLive || playbackResource?.isLive == true,
+                                            )
+                                        }
                                     }
                                 }
 
@@ -2926,6 +2926,7 @@ fun PlayerScreen(
 
                                                 PlayerType.MODERN -> {
                                                     PlayerPrimaryControls(
+                                                        handsetEdition = handsetEdition,
                                                         isPlaying = isPlaying,
                                                         isLoading = isPlayerLoading && contentActive,
                                                         showLoadingIndicator = !hasVisibleVideoTransitionIndicator,
@@ -2950,7 +2951,7 @@ fun PlayerScreen(
                                                         },
                                                         showLabels = true,
                                                         sideButtonContainerColor = sideButtonContainerColor,
-                                                        sideButtonContentColor = sideButtonContentColor,
+                                                        sideButtonContentColor = if (handsetEdition) metadataColor else sideButtonContentColor,
                                                         useRoundedRect = Settings.shared.useRoundedRectPlayButton,
                                                         modifier = Modifier.fillMaxWidth(),
                                                         buttonHeight = primaryControlSize,

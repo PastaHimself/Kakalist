@@ -23,6 +23,16 @@ data class HomePaginationKey(
     val generation: Long = 0,
 )
 
+// Keep the first continuation reachable without a laid-out row if the provider sends an empty first page.
+internal fun HomeUiState.shouldPreloadHomeContinuation(viewportDriven: Boolean): Boolean =
+    continuation != null && (!viewportDriven || !hasHomeFeedContent())
+
+// A short, already-advanced feed can keep a valid cursor without generating another gesture.
+fun HomeUiState.hasManualHomeContinuation(): Boolean =
+    continuation != null && continuation !in requestedHomeContinuations && requestedHomeContinuations.isNotEmpty() &&
+        !isLoading && !isRefreshing && !isRestoringCache && !isRevalidating && !isContentLoading &&
+        !isAllContentPending && !isLoadingMore && !loadMoreError && error == null
+
 class HomePaginationTrigger {
     private var lastPage: HomePaginationKey? = null
     private var lastScrollRevision = -1L

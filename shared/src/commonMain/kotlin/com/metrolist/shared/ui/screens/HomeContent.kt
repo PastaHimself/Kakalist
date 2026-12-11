@@ -237,13 +237,6 @@ fun HomeContent(
         val horizontalShelves = prefersHorizontalShelves(maxWidth, maxHeight)
         val effectiveShelves =
             shelves ?: (shelfCache ?: localShelfCache).build(uiState, text, maxWidth)
-        val spotlightCovers =
-            if (editorialHome && !uiState.showLoadingPlaceholder) {
-                remember(effectiveShelves, isItemEnabled) { homeEditionCovers(effectiveShelves, isItemEnabled) }
-            } else {
-                emptyList()
-            }
-
         CompositionLocalProvider(LocalEditorialHome provides editorialHome) {
             DragScrollableColumn(
                 state = listState,
@@ -252,14 +245,6 @@ fun HomeContent(
                 verticalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 8.dp),
             ) {
                 header?.invoke(this, horizontalShelves)
-
-                if (spotlightCovers.isNotEmpty()) {
-                    item(key = "kakalist_home_spotlight", contentType = "home_spotlight") {
-                        KakalistHomeCoverRail(spotlightCovers, onClick = { cover ->
-                            (if (cover.speedDial) onSpeedDialItemClick ?: onItemClick else onItemClick)(cover.item)
-                        }, onLongClick = onItemLongClick)
-                    }
-                }
 
                 renderHomeShelves(
                     shelves = effectiveShelves,
@@ -786,6 +771,19 @@ private fun HomeCarouselShelf(
     isItemEnabled: (YTItem) -> Boolean,
     isWide: Boolean = false,
 ) {
+    if (LocalEditorialHome.current && !isWide) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val sleeve = (maxWidth * 0.36f).coerceIn(115.dp, 132.dp)
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Slots follow provider order; the same media ID can legitimately occur twice.
+                itemsIndexed(shelf.items) { _, item ->
+                    CarouselItem(item, sleeve, sleeve, false, isItemEnabled, onItemClick, onItemLongClick,
+                        onArtistClick, onAlbumClick, onPlayAlbum, currentSongId, isPlaying)
+                }
+            }
+        }
+        return
+    }
     val imageSize = CarouselItemSize
     val state = rememberCarouselState { shelf.items.size }
     DesktopHorizontalScrollControls(state) {
@@ -864,7 +862,7 @@ private fun CarouselItem(
             artworkModifier = artworkModifier,
             carouselItemDrawInfo = carouselItemDrawInfo,
             contentPadding = 0.dp,
-            largeText = isWide,
+            largeText = isWide || LocalEditorialHome.current,
             clickableMetadata = isWide && !LocalIsTv.current,
         )
     }

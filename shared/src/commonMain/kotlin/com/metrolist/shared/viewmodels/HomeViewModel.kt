@@ -253,6 +253,7 @@ class HomeViewModel(
     private val database: MusicDatabase,
     private val scope: CoroutineScope,
     var likedSongsName: String,
+    private val viewportDrivenPagination: Boolean = false,
 ) {
     val shelfCache = HomeShelfCache()
 
@@ -1116,7 +1117,9 @@ class HomeViewModel(
                                 _uiState.update { it.copy(isLoadingMore = false) }
                             }
                         }
-                        if (!isFiltered) preloadMoreSections()
+                        if (!isFiltered && _uiState.value.shouldPreloadHomeContinuation(viewportDrivenPagination)) {
+                            preloadMoreSections()
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: HomeLibraryRevisionChangedException) {

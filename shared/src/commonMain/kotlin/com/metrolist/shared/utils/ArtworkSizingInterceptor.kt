@@ -53,13 +53,13 @@ class ArtworkSizingInterceptor(
         val connected = isNetworkConnected()
         var cachedFallback: SuccessResult? = null
 
-        suspend fun needsSourceRefresh(result: SuccessResult): Boolean {
-            if (result.image.width <= 0 || result.image.height <= 0) return false
-            if (result.dataSource == DataSource.NETWORK || sizedArtworkUrl(url, 1) == sizedArtworkUrl(url, 2)) return false
-            val verified = hasVerifiedSource(result)
-            return connected && !verified &&
-                maxOf(result.image.width, result.image.height) < resolvedSize.coerceAtMost(MAX_ARTWORK_SIZE_PX)
-        }
+        suspend fun needsSourceRefresh(result: SuccessResult): Boolean =
+            artworkNeedsSourceRefresh(
+                result.image.width, result.image.height, resolvedSize, connected,
+                result.dataSource == DataSource.NETWORK,
+                isResizable = { sizedArtworkUrl(url, 1) != sizedArtworkUrl(url, 2) },
+                isVerified = { hasVerifiedSource(result) },
+            )
         if (resolvedSize > 0 && request.memoryCacheKey == null && request.diskCacheKey == null) {
             val loader = imageLoader()
             for (candidate in artworkCacheCandidates(url, resolvedSize)) {

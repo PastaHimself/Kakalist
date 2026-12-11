@@ -35,6 +35,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -92,7 +93,7 @@ class MiniPlayerGlassRenderTest {
                     val left = pixels.getRGB(85, 22)
                     val right = pixels.getRGB(267, 22)
                     assertNotEquals(pixels.getRGB(1, 1), left)
-                    if (finish == MiniPlayerFinish.GLASS) assertNotEquals(left, right) else assertTrue(left == right)
+                    assertEquals(left, right, "The compact dock has a steady, ungraded face in both performance tiers")
                     System.getenv("KAKALIST_GLASS_PROOF_DIR")?.let { dir ->
                         File(dir, "${if (dark) "night" else "day"}-${finish.name.lowercase()}.png").apply {
                             parentFile.mkdirs()

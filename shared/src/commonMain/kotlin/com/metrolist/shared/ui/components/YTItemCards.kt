@@ -412,11 +412,15 @@ fun SongListItem(
         if (trailingContent != null) {
             trailingContent()
         } else {
-            IconButton(modifier = Modifier.navigationPopupSource(), onClick = onShowMenu, shapes = IconButtonDefaults.shapes()) {
+            IconButton(modifier = (if (LocalEditorialHome.current) Modifier.size(48.dp) else Modifier).navigationPopupSource(), onClick = onShowMenu, shapes = IconButtonDefaults.shapes()) {
                 Icon(
                     MetrolistIcons.Default.MoreVert,
                     contentDescription = stringResource(Res.string.more_options),
-                    tint = if (isCurrent) contentColor else LocalContentColor.current,
+                    tint = when {
+                        isCurrent -> contentColor
+                        LocalEditorialHome.current -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> LocalContentColor.current
+                    },
                 )
             }
         }
@@ -965,11 +969,15 @@ fun YTListItem(
         if (trailingContent != null) {
             trailingContent()
         } else if (onShowMenu != null) {
-            IconButton(modifier = Modifier.navigationPopupSource(), onClick = onShowMenu, shapes = IconButtonDefaults.shapes()) {
+            IconButton(modifier = (if (LocalEditorialHome.current) Modifier.size(48.dp) else Modifier).navigationPopupSource(), onClick = onShowMenu, shapes = IconButtonDefaults.shapes()) {
                 Icon(
                     MetrolistIcons.Default.MoreVert,
                     contentDescription = stringResource(Res.string.more_options),
-                    tint = if (currentSong) contentColor else LocalContentColor.current,
+                    tint = when {
+                        currentSong -> contentColor
+                        LocalEditorialHome.current -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> LocalContentColor.current
+                    },
                 )
             }
         }

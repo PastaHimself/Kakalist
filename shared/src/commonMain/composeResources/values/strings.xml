@@ -4833,6 +4833,9 @@
     <!-- Translators: Error message about no music video in the playback. -->
     <string name="playback_error_no_music_video">No music video counterpart was found.</string>
     <!-- Translators: Error message about network in the playback. -->
+    <string name="playback_error_rate_limited">YouTube is limiting playback requests. Wait before trying again.</string>
+    <string name="playback_error_cooldown">Playback requests are temporarily paused after repeated failures. Try again shortly.</string>
+    <string name="playback_error_provider_rejected">YouTube declined the playback request.</string>
     <string name="playback_error_network">Could not reach YouTube to fetch stream data.</string>
     <!-- Translators: Error message about unknown resolution in the playback. -->
     <string name="playback_error_unknown_resolution">Unknown stream resolution error.</string>

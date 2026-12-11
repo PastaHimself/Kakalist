@@ -118,6 +118,7 @@ internal fun PlayerBottomControls(
     touchTarget: Dp = 40.dp,
     showQueueHandle: Boolean = true,
     shelfFinish: MiniPlayerFinish = MiniPlayerFinish.STANDARD,
+    quietTools: Boolean = shelfFinish != MiniPlayerFinish.STANDARD,
 ) {
     val hapticManager = rememberMetrolistHaptics()
     val playerConnection = LocalPlayerSession.current
@@ -160,7 +161,7 @@ internal fun PlayerBottomControls(
                 Spacer(modifier = Modifier.height(if (compactHandleSpace) 8.dp else 16.dp))
             }
         }
-        PlayerActionShelf(shelfFinish) { shelfModifier ->
+        PlayerActionShelf(shelfFinish, quietTools) { shelfModifier ->
             Row(
                 modifier = shelfModifier,
                 verticalAlignment = Alignment.CenterVertically,

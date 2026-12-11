@@ -1,5 +1,6 @@
 package com.metrolist.shared.ui.screens
 
+import com.metrolist.shared.generated.resources.show_more
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -8,6 +9,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.generated.resources.recognize_music
+import com.metrolist.shared.generated.resources.shuffle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,15 +62,29 @@ internal fun homeEditionCovers(shelves: List<HomeShelf>, enabled: (YTItem) -> Bo
 }
 
 @Composable
-fun KakalistHomeMasthead(onLibrary: () -> Unit) {
+fun KakalistHomeMasthead(onRecognize: (() -> Unit)? = null, onShuffle: (() -> Unit)? = null, onLoadMore: (() -> Unit)? = null, onLibrary: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp)) {
         Text(stringResource(Res.string.app_name), style = MaterialTheme.typography.labelLarge,
             color = c.onSurfaceVariant, letterSpacing = 1.5.sp)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.home), Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.displaySmall, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
                 color = c.onSurface, letterSpacing = (-1).sp)
+            if (onLoadMore != null) TextButton(onClick = onLoadMore, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(Res.string.show_more))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (onShuffle != null) TextButton(onShuffle, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(MetrolistIcons.Rounded.Shuffle, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(Res.string.shuffle))
+            }
+            if (onRecognize != null) IconButton(onRecognize, modifier = Modifier.size(48.dp)) {
+                Icon(MetrolistIcons.Outlined.AudioCapture, stringResource(Res.string.recognize_music))
+            }
+            Spacer(Modifier.weight(1f))
             TextButton(onClick = onLibrary, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(Res.string.library))
             }
@@ -81,23 +100,24 @@ internal fun KakalistHomeCoverRail(covers: List<HomeCover>, onClick: (HomeCover)
     val dark = scheme.surface.luminance() < 0.5f
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(stringResource(Res.string.home_spotlight), Modifier.padding(horizontal = 16.dp).semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = scheme.onSurface)
+            style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, color = scheme.onSurface)
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val cardWidth = (maxWidth * 0.66f).coerceIn(136.dp, 350.dp).coerceAtMost((maxWidth - 32.dp).coerceAtLeast(1.dp))
+            // Use local layout bounds for square covers. The 214dp limit bounds, but does not eliminate, decode cost.
+            val cardWidth = ((maxWidth - 54.dp) * 0.58f).coerceIn(132.dp, 214.dp)
+            val sleeve = cardWidth
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(covers, key = { _, cover -> canonicalHomeItemId(cover.item) }) { index, cover ->
                     val item = cover.item
-                    Column(Modifier.width(cardWidth).clip(RoundedCornerShape(14.dp)).combinedClickable(
-                        role = Role.Button, onClick = { onClick(cover) }, onLongClick = onLongClick?.let { { it(item) } },
-                    )) {
-                        val (base, line) = if (index % 2 == 0) {
-                            if (dark) Color(0xFF163D40) to Color(0xFF84E1C2) else Color(0xFFD8EEE2) to Color(0xFF235E54)
-                        } else {
-                            if (dark) Color(0xFF3C2E48) to Color(0xFFDFB6DD) else Color(0xFFF4E4F0) to Color(0xFF754569)
-                        }
-                        // A graphic sleeve when a track has no image or its image is still loading.
-                        Box(Modifier.fillMaxWidth().aspectRatio(1.27f).clip(RoundedCornerShape(14.dp)).background(base)) {
+                    val (base, line) = if (index % 2 == 0) {
+                        if (dark) Color(0xFF163D40) to Color(0xFF84E1C2) else Color(0xFFD8EEE2) to Color(0xFF235E54)
+                    } else {
+                        if (dark) Color(0xFF3C2E48) to Color(0xFFDFB6DD) else Color(0xFFF4E4F0) to Color(0xFF754569)
+                    }
+                    Column(Modifier.width(cardWidth).combinedClickable(
+                            role = Role.Button, onClick = { onClick(cover) }, onLongClick = onLongClick?.let { { it(item) } },
+                        )) {
+                        Box(Modifier.size(sleeve).clip(RoundedCornerShape(5.dp)).background(base)) {
                             Canvas(Modifier.matchParentSize()) {
                                 val center = Offset(size.width * 0.74f, size.height * 0.65f)
                                 for (i in 1..5) drawCircle(line, size.height * i * 0.21f, center, style = Stroke(width = 1.6.dp.toPx()))
@@ -108,7 +128,7 @@ internal fun KakalistHomeCoverRail(covers: List<HomeCover>, onClick: (HomeCover)
                                 AsyncImage(url = item.thumbnail, modifier = Modifier.matchParentSize())
                             }
                         }
-                        Column(Modifier.padding(start = 2.dp, end = 2.dp, top = 7.dp, bottom = 3.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(cover.source, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(item.title, color = scheme.onSurface, style = MaterialTheme.typography.titleLarge,

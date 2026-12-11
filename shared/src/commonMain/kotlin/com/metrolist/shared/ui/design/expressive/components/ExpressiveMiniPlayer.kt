@@ -10,7 +10,6 @@ package com.metrolist.shared.ui.design.expressive.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,7 +49,6 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -170,24 +168,12 @@ fun ExpressiveMiniPlayer(
     val ink = if (finish == MiniPlayerFinish.STANDARD) null else if (scheme.surface.luminance() < 0.5f) nightGlass else dayGlass
     val containerColor = ink?.face ?: scheme.primaryContainer
     val onContainer = ink?.text ?: scheme.onPrimaryContainer
-    val glassWash = remember(finish, ink) {
-        if (finish == MiniPlayerFinish.GLASS && ink != null) {
-            Brush.horizontalGradient(0f to ink.light, 0.45f to ink.face, 1f to ink.shade)
-        } else null
-    }
-    val glassRim = remember(finish, ink) {
-        when {
-            ink == null -> null
-            finish == MiniPlayerFinish.SOLID_GLASS -> BorderStroke(1.dp, ink.rim)
-            else -> BorderStroke(1.dp, Brush.horizontalGradient(listOf(ink.rim, ink.light, ink.rim)))
-        }
-    }
     val artworkShape = if (settings.expressiveMiniPlayerCookieArtwork) currentSongArtworkShape() else CircleShape
     val layoutDirection = LocalLayoutDirection.current
     val scope = rememberCoroutineScope()
     val artworkMotionScale = scope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val reduceMotion = rememberReducedMotion() || artworkMotionScale <= 0f
-    val marquee = rememberTrackMarquee(song.id, active && (ink == null || !reduceMotion), 3_000L)
+    val marquee = if (ink == null) rememberTrackMarquee(song.id, active, 3_000L) else Modifier
     val artworkMotionEnabled =
         settings.expressiveMiniPlayerCookieArtwork && settings.expressiveMiniPlayerShapeMotion &&
             !reduceMotion
@@ -251,15 +237,14 @@ fun ExpressiveMiniPlayer(
                     },
                 ),
         onClick = onExpand,
-        cornerRadius = ExpressiveMiniPlayerCornerRadius,
+        cornerRadius = if (ink == null) ExpressiveMiniPlayerCornerRadius else 10.dp,
         expressive = true,
         color = containerColor,
-        border = glassRim,
+        border = null,
         elevation = if (ink == null) 3.dp else 0.dp,
     ) {
         BoxWithConstraints(
             Modifier.fillMaxWidth()
-                .then(if (glassWash == null) Modifier else Modifier.background(glassWash))
                 .padding(start = 10.dp, end = 12.dp),
         ) {
             // Keep the default three 48dp targets fully visible even on narrow phones.

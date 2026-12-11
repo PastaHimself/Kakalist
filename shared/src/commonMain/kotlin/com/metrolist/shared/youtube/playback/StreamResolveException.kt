@@ -1,5 +1,6 @@
 package com.metrolist.shared.youtube.playback
 
+import com.metrolist.innertubex.InnerTubeHttpException
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.shared.playback.PlaybackErrorContext
 import com.metrolist.shared.playback.PlaybackFailureCategory
@@ -10,7 +11,16 @@ import kotlinx.coroutines.CancellationException
 
 fun StreamResolveException.playbackFailureCategory(): PlaybackFailureCategory =
     when (reason) {
-        StreamResolveException.Reason.NETWORK -> PlaybackFailureCategory.NETWORK
+        StreamResolveException.Reason.NETWORK -> {
+            // The extraction cooldown intentionally wraps HTTP 429 in a NETWORK failure.
+            // Respect the provider's backoff at the queue boundary; never infer status from text.
+            val throttled = when (val original = cause) {
+                is PlaybackCooldownCause -> original.rateLimited
+                is InnerTubeHttpException -> original.status.value == 429
+                else -> false
+            }
+            if (throttled) PlaybackFailureCategory.RATE_LIMIT else PlaybackFailureCategory.NETWORK
+        }
 
         StreamResolveException.Reason.UNAVAILABLE,
         StreamResolveException.Reason.EXPLICIT_UNSUPPORTED,

@@ -7,6 +7,9 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.playback_error_age_restricted
 import com.metrolist.shared.generated.resources.playback_error_explicit_sign_in
 import com.metrolist.shared.generated.resources.playback_error_explicit_signed_in
+import com.metrolist.shared.generated.resources.playback_error_cooldown
+import com.metrolist.shared.generated.resources.playback_error_provider_rejected
+import com.metrolist.shared.generated.resources.playback_error_rate_limited
 import com.metrolist.shared.generated.resources.playback_error_network
 import com.metrolist.shared.generated.resources.playback_error_no_music_video
 import com.metrolist.shared.generated.resources.playback_error_no_playable_stream
@@ -44,7 +47,13 @@ fun Throwable.playbackErrorResource(signedIn: Boolean): StringResource {
         }
 
         StreamResolveException.Reason.NETWORK -> {
-            Res.string.playback_error_network
+            when (failure.networkPresentation()) {
+                StreamFailurePresentation.RATE_LIMITED -> Res.string.playback_error_rate_limited
+                StreamFailurePresentation.COOLDOWN -> Res.string.playback_error_cooldown
+                StreamFailurePresentation.REJECTED -> Res.string.playback_error_provider_rejected
+                StreamFailurePresentation.UNEXPECTED -> Res.string.playback_error_unknown_resolution
+                StreamFailurePresentation.NETWORK -> Res.string.playback_error_network
+            }
         }
 
         StreamResolveException.Reason.UNKNOWN -> {

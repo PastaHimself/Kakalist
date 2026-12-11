@@ -8,6 +8,10 @@ import com.metrolist.shared.viewmodels.HomeViewModel as SharedHomeViewModel
 class HomeViewModel(
     database: MusicDatabase,
     likedSongsName: String,
+    isTv: Boolean,
 ) : ViewModel() {
-    val shared = SharedHomeViewModel(database, viewModelScope, likedSongsName = likedSongsName)
+    val shared = SharedHomeViewModel(
+        database, viewModelScope, likedSongsName = likedSongsName,
+        viewportDrivenPagination = !isTv,
+    )
 }
