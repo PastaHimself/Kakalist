@@ -178,3 +178,6 @@ pub mod adaptive;
 
 /// Bounded, numeric-only request and result codec.
 pub mod wire;
+
+/// Dormant, permission-gated local Discovery candidate composition; no I/O or playback.
+pub mod discovery_pool;
