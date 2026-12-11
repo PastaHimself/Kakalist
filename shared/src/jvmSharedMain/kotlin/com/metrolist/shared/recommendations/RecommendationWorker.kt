@@ -3,6 +3,7 @@ package com.metrolist.shared.recommendations
 import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * One owner, one serial worker, one active native call and one replaceable pending rank request.
@@ -45,23 +46,44 @@ internal class RecommendationWorker(
     fun grant(scope: UUID): Lease? = synchronized(lock) {
         if (lease != null || erasing) return null
         val p = vault.grant(scope) ?: return null
-        Lease(p).also { lease = it; rejected = false; lastSeq = 0L; needsLoad = true; scheduleLocked() }
+        val l = Lease(p)
+        lease = l; rejected = false; lastSeq = 0L; needsLoad = true
+        if (!scheduleLocked()) {
+            needsLoad = false; lease = null
+            vault.abandonUnstarted(p)
+            return null
+        }
+        l
     }
 
     /** Invalidate visible eligibility synchronously; queued work cannot write or publish afterward. */
-    fun revoke(l: Lease): Boolean = synchronized(lock) {
-        if (lease !== l) return false
-        vault.revoke()
+    enum class Revocation { NotOwner, PendingDiskErase, RetryDiskErase }
+    enum class Erasure { Settled, Pending, RetryRequired }
+    fun erasure(): Erasure = synchronized(lock) {
+        if (!erasing) Erasure.Settled else if (eraseFailed) Erasure.RetryRequired else Erasure.Pending
+    }
+    fun revoke(l: Lease): Revocation = synchronized(lock) {
+        if (lease !== l) return Revocation.NotOwner
+        if (!vault.revoke(l.permit)) return Revocation.NotOwner
         lease = null
         history = emptyList(); cache.clear(); events.clear()
         pending = null; latest = null; needsLoad = false; loaded = false
-        erasing = true; eraseFailed = false; eraseRequested = true; scheduleLocked()
-        true
+        erasing = true; eraseFailed = false; eraseRequested = true
+        if (!scheduleLocked()) {
+            eraseFailed = true; eraseRequested = false
+            return Revocation.RetryDiskErase
+        }
+        Revocation.PendingDiskErase
     }
     /** A failed erase is never considered a successful reset; retries are explicit and bounded. */
     fun retryErase(): Boolean = synchronized(lock) {
         if (!erasing || !eraseFailed || eraseRequested) return false
-        eraseFailed = false; eraseRequested = true; scheduleLocked(); true
+        eraseFailed = false; eraseRequested = true
+        if (!scheduleLocked()) {
+            eraseFailed = true; eraseRequested = false
+            return false
+        }
+        true
     }
 
     /** Enqueue a tiny event; the source must have captured the lease at occurrence time.
@@ -69,9 +91,14 @@ internal class RecommendationWorker(
     fun record(l: Lease, sequence: Long, key: NativeKey, seconds: Long, action: Int, origin: Int, end: Int,
                audibleMs: Long, durationMs: Long): Boolean = synchronized(lock) {
         if (lease !== l || rejected || sequence <= lastSeq || events.size >= 96 || !key.valid() || seconds < 0) return false
+        val previousSeq = lastSeq
         lastSeq = sequence
         events.addLast(Event(l,key,seconds,action,origin,end,audibleMs,durationMs))
-        scheduleLocked(); true
+        if (!scheduleLocked()) {
+            events.removeLast(); lastSeq = previousSeq
+            return false
+        }
+        true
     }
 
     /** Catalog/rights revision must change when eligibility changes. period is a daily bucket
@@ -85,7 +112,8 @@ internal class RecommendationWorker(
         if (j != null && j.lease === l && j.source == source && j.surface == surface && j.limit == limit) return true
         cache.remove(surface)
         Job(l,source,surface,limit,nowSeconds,pool).also { latest = it; pending = it }
-        scheduleLocked(); true
+        if (!scheduleLocked()) { latest = null; pending = null; return false }
+        true
     }
 
     /** O(top K); call at actual consumption, not just during inference. False means pending /
@@ -99,8 +127,16 @@ internal class RecommendationWorker(
     }
 
     // Only the single drain runnable is ever submitted. Use an asynchronous process-owned executor.
-    private fun scheduleLocked() {
-        if (!running) { running = true; executor.execute(::drain) }
+    private fun scheduleLocked(): Boolean {
+        if (running) return true
+        running = true
+        return try {
+            executor.execute(::drain)
+            true
+        } catch (_: RejectedExecutionException) {
+            running = false
+            false
+        }
     }
     private sealed interface Work {
         data object Erase: Work

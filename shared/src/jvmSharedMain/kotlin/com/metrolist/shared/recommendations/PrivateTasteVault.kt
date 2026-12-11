@@ -22,6 +22,11 @@ internal class PrivateTasteVault private constructor(private val directory: () -
     private val disk = Any()
     private var current: Permit? = null
     private var erasePending = false
+    // Do not reopen prior-process bytes merely because a UUID was presented. No trusted durable
+    // consent owner is wired into the app; pending/crashed grants fail closed on next open.
+    // This deliberately disables cross-restart learning until separate durable consent is built.
+    private var wroteThisLifetime = false
+
 
     /** Must be called only after independent, explicit local consent. Account changes must revoke. */
     fun grant(scope: UUID): Permit? = synchronized(lock) {
@@ -29,9 +34,17 @@ internal class PrivateTasteVault private constructor(private val directory: () -
     }
 
     /** Invalidate queued writes/results immediately, before the owner enqueues the disk erase. */
-    fun revoke() = synchronized(lock) {
+    /** Roll back a newly minted permit if no I/O task could be submitted. */
+    fun abandonUnstarted(p: Permit) = synchronized(lock) {
+        if (current === p) current = null
+    }
+
+    fun revoke(p: Permit): Boolean = synchronized(lock) {
+        if (current !== p) return false
+        wroteThisLifetime = false
         current = null
         erasePending = true
+        true
     }
 
     fun allowed(p: Permit): Boolean = synchronized(lock) { current === p && !erasePending }
@@ -65,8 +78,13 @@ internal class PrivateTasteVault private constructor(private val directory: () -
     fun readOnWorker(p: Permit): Read = synchronized(disk) {
         if (!allowed(p)) return Read.Denied
         val read = try {
-            val file = File(directory(), "active.v1")
-            if (!file.exists()) Read.Missing else {
+            val root = directory()
+            val file = File(root, "active.v1")
+            val temp = File(root, "active.tmp")
+            if (!synchronized(lock) { wroteThisLifetime }) {
+                // Crash-left bytes are discarded without even decoding them. Surface any failed cleanup.
+                if (listOf(file,temp).all { !it.exists() || it.delete() }) Read.Missing else Read.Invalid
+            } else if (!file.exists()) Read.Missing else {
                 val buf = ByteArray(MAX_BYTES + 1)
                 val size = FileInputStream(file).use { input ->
                     var n = 0
@@ -95,7 +113,12 @@ internal class PrivateTasteVault private constructor(private val directory: () -
             val temp = File(root, "active.tmp")
             try {
                 FileOutputStream(temp).use { out -> out.write(bytes); out.fd.sync() }
-                synchronized(lock) { current === p && !erasePending && temp.renameTo(target) }
+                synchronized(lock) {
+                    if (current !== p || erasePending || !temp.renameTo(target)) false else {
+                        wroteThisLifetime = true
+                        true
+                    }
+                }
             } finally { if (temp.exists()) temp.delete() }
         } catch (_: IOException) { false } catch (_: SecurityException) { false }
     }
