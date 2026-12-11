@@ -169,3 +169,6 @@ mod tests {
 
 /// Bounded local-only shelf service for an explicitly opted-in caller.
 pub mod local;
+
+/// Local opt-in feedback semantics; not enabled by any playback or UI path.
+pub mod feedback;
