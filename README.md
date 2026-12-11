@@ -58,6 +58,12 @@ DO NOT REMOVE THIS SECTION, I WANT TO ADD IT LATER!!!
 - Player, thumbnail, miniplayer and background styles
 - Custom fonts and app icons
 
+## Performance: one Home paging decision
+
+![Kotlin/JVM time per 4,000 Home paging checks: Metrolist versus Kakalist was 3.996 vs 0.134 ms away from the end, 5.055 vs 0.256 ms at the edge with chips, and 0.082 vs 0.182 ms with a known cursor. Lower is better.](benchmarks/home-pagination/results/home-pagination.svg)
+
+On the same 24-category fixture, Kakalist skipped 96,000 chip reads when the list was far from the end. Both versions made the same decisions about fetching another page. **Metrolist was faster when the next-page cursor was already known.** This compares the two revisions’ Kotlin code on a Linux JVM, not Android scrolling, startup, playback or overall app speed. [Method, versions and raw samples](benchmarks/home-pagination/README.md).
+
 ## Install
 
 Releases are built from this repository and attached to the [releases page](https://github.com/PastaHimself/Kakalist/releases). Each release carries the Android APK, the iOS IPA and the desktop packages.

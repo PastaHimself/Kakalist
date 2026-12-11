@@ -1,0 +1,13 @@
+gradle.projectsEvaluated {
+    def desktop = gradle.rootProject.project(':desktopApp')
+    desktop.tasks.register('homeBenchClasspath') {
+        dependsOn desktop.tasks.named('jvmTestClasses')
+        doLast {
+            def dir = new File(System.getenv('HOME_BENCH_OUT'))
+            dir.mkdirs()
+            new File(dir, 'app.cp').text = desktop.tasks.named('jvmTest').get().classpath.asPath
+            def kc = desktop.configurations.detachedConfiguration(desktop.dependencies.create('org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0'))
+            new File(dir, 'compiler.cp').text = kc.asPath
+        }
+    }
+}
