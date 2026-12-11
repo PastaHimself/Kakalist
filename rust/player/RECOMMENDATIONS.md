@@ -1,5 +1,7 @@
 # Private, in-memory recommendation MVP (experimental Rust API)
 
+For the newer **dormant** adaptive experiment, its privacy limits, and the decision not to roll it out, see [architecture and results](RECOMMENDATION-EXPERIMENT.md). The explicit-seed baseline described here remains unchanged.
+
 `recommend::rank(catalog, seed_ids, excluded_ids, limit)` uses only the supplied rows and explicit seed track IDs. It returns an ordered list of opaque IDs and reports Personal or ColdStart. No filesystem, external account, model download, telemetry, clock, or new dependency. There is no app UI or automatic recommendation collection in this MVP.
 
 * Give it a catalog the caller is allowed to expose; pass hidden/disliked/already-played IDs in exclusions. Exclusions also suppress seed influence. Never use a recommended ID as authorization to stream. Unknown/unavailable seeds are ignored. Duplicate catalog IDs, limits above 32, more than 32 seeds or over 10,000 catalog/exclusion rows fail explicitly.
