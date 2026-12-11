@@ -63,11 +63,21 @@ pub fn classify(action: i32, origin: i32, end: i32, audible_ms: i64, duration_ms
         .map(signal_code)
         .unwrap_or(0)
 }
+/// Bounded, decoded numeric features for offline comparators. No global mutable state.
+pub struct Frame {
+    pub now: u64,
+    pub surface: Surface,
+    pub limit: usize,
+    pub tracks: Vec<Track>,
+    pub observations: Vec<Observation>,
+    pub denied: Vec<u32>,
+    pub positions: [Option<i32>; 353],
+}
 /// Header: [1,now-sec,surface(1–4),limit,ntracks,nfeedback,ndenied].
 /// Rows: [track,artist,tags,popularity,release] and [track,artist,tags,signal,time].
 /// All rows in event sequence order. Final ndenied words are authoritative local exclusions.
 /// Returns indices in the passed candidate array, not IDs. Malformed input fails closed.
-pub fn rank_frame(words: &[i64]) -> Option<Vec<i32>> {
+pub fn decode(words: &[i64]) -> Option<Frame> {
     if words.len() < 7 || words.len() > MAX_WORDS || words[0] != 1 {
         return None;
     }
@@ -131,6 +141,26 @@ pub fn rank_frame(words: &[i64]) -> Option<Vec<i32>> {
         .iter()
         .map(|w| key(*w, 1))
         .collect::<Option<Vec<_>>>()?;
+    Some(Frame {
+        now,
+        surface,
+        limit,
+        tracks,
+        observations: obs,
+        denied,
+        positions,
+    })
+}
+pub fn rank_frame(words: &[i64]) -> Option<Vec<i32>> {
+    let Frame {
+        now,
+        surface,
+        limit,
+        tracks,
+        observations: obs,
+        denied,
+        positions,
+    } = decode(words)?;
     let mut rec = Recorder::default();
     let epoch = rec.reset(true)?;
     if !rec.restore_authorized(epoch, obs) {

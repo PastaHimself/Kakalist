@@ -1,9 +1,68 @@
 //! Offline evaluation adapter. One tab-separated numeric ABI frame per line in, zero-based
 //! candidate positions separated by tabs out (empty line for no results, ERR for invalid).
 //! Earmarked for synthetic IDs or licensed public fixture data, not a listening-history exporter.
-use kakalist_player::recommend::wire::{rank_frame, MAX_WORDS};
+use kakalist_player::recommend::{
+    feedback::Signal,
+    local::{compute, Generation},
+    wire::{decode, rank_frame, MAX_WORDS},
+    Track,
+};
+use std::collections::BTreeSet;
+/// Caller prefilters the exact same candidate pool for all arms (including seed exclusions).
+/// Held-out context rows allow the pinned baseline to resolve genuine, previously seen seeds.
+/// No changes to the production baseline and no inference of likes from qualified listens.
+fn baseline(words: &[i64]) -> Option<Vec<i32>> {
+    let frame = decode(words)?;
+    let mut catalog = frame.tracks;
+    let blocked: BTreeSet<_> = frame.denied.iter().copied().collect();
+    let mut seeds = Vec::new();
+    let mut seen = BTreeSet::new();
+    for e in frame.observations.iter().rev() {
+        if e.at_secs > frame.now
+            || blocked.contains(&e.item.track)
+            || !matches!(
+                e.signal,
+                Signal::Like | Signal::Completed | Signal::PassiveCompletion | Signal::Engaged
+            )
+            || !seen.insert(e.item.track)
+        {
+            continue;
+        }
+        seeds.push(e.item.track);
+        if frame.positions[e.item.track as usize].is_none() {
+            catalog.push(Track {
+                id: e.item.track,
+                artist: e.item.artist,
+                tags: e.item.tags,
+                popularity: 0,
+                released: 0,
+            });
+        }
+        if seeds.len() == 32 {
+            break;
+        }
+    }
+    let out = compute(
+        &catalog,
+        &seeds,
+        &frame.denied,
+        frame.limit,
+        &Generation::default(),
+        0,
+    )
+    .ok()?;
+    out.ids
+        .into_iter()
+        .map(|id| frame.positions[id as usize])
+        .collect()
+}
 use std::io::{self, BufRead, Read, Write};
 fn main() -> io::Result<()> {
+    let compare = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => false,
+        [s] if s == "--baseline" => true,
+        _ => return Err(io::Error::other("expected no flag or --baseline")),
+    };
     let mut input = io::stdin().lock();
     let mut output = io::BufWriter::new(io::stdout().lock());
     let mut bytes = Vec::new();
@@ -32,7 +91,11 @@ fn main() -> io::Result<()> {
                 .map(str::parse::<i64>)
                 .collect::<Result<_, _>>()
                 .ok()?;
-            rank_frame(&fields)
+            if compare {
+                baseline(&fields)
+            } else {
+                rank_frame(&fields)
+            }
         });
         if let Some(indices) = result {
             for (i, p) in indices.iter().enumerate() {
