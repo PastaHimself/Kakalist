@@ -73,6 +73,12 @@ pub struct Frame {
     pub denied: Vec<u32>,
     pub positions: [Option<i32>; 353],
 }
+/// Candidate-selection experiments stay separate from the validated default.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    Adaptive,
+    FamiliarExperiment,
+}
 /// Header: [1,now-sec,surface(1–4),limit,ntracks,nfeedback,ndenied].
 /// Rows: [track,artist,tags,popularity,release] and [track,artist,tags,signal,time].
 /// All rows in event sequence order. Final ndenied words are authoritative local exclusions.
@@ -152,6 +158,9 @@ pub fn decode(words: &[i64]) -> Option<Frame> {
     })
 }
 pub fn rank_frame(words: &[i64]) -> Option<Vec<i32>> {
+    rank_variant(words, Variant::Adaptive)
+}
+pub fn rank_variant(words: &[i64], variant: Variant) -> Option<Vec<i32>> {
     let Frame {
         now,
         surface,
@@ -166,24 +175,113 @@ pub fn rank_frame(words: &[i64]) -> Option<Vec<i32>> {
     if !rec.restore_authorized(epoch, obs) {
         return None;
     }
-    let out = rank(
-        Request {
-            recorder: &rec,
-            epoch,
-            candidates: &tracks,
-            denied: &denied,
-            limit,
-            surface,
-            now_secs: now,
-        },
-        &Generation::default(),
-        0,
-    )
-    .ok()?;
-    out.ids
-        .into_iter()
-        .map(|id| positions[id as usize])
-        .collect()
+    let score = |pool: &[Track]| {
+        rank(
+            Request {
+                recorder: &rec,
+                epoch,
+                candidates: pool,
+                denied: &denied,
+                limit,
+                surface,
+                now_secs: now,
+            },
+            &Generation::default(),
+            0,
+        )
+        .ok()
+    };
+    let ordinary = score(&tracks)?;
+    let ids = if variant == Variant::FamiliarExperiment
+        && matches!(surface, Surface::Home | Surface::Mix)
+    {
+        use std::{
+            cmp::Reverse,
+            collections::{BTreeMap, BTreeSet},
+        };
+        let mut heard = BTreeSet::new();
+        let mut latest = None;
+        let mut votes = BTreeMap::new();
+        let mut weights = BTreeMap::new();
+        let denied: BTreeSet<_> = denied.iter().copied().collect();
+        for observation in rec.observations(epoch)?.rev() {
+            if observation.at_secs > now || denied.contains(&observation.item.track) {
+                continue;
+            }
+            let key = observation.item.track;
+            match observation.signal {
+                Signal::Engaged | Signal::Completed | Signal::PassiveCompletion => {
+                    latest.get_or_insert(key);
+                    heard.insert(key);
+                }
+                Signal::Like | Signal::Dislike => {
+                    if let std::collections::btree_map::Entry::Vacant(slot) = votes.entry(key) {
+                        slot.insert(observation.signal);
+                    } else {
+                        continue;
+                    }
+                }
+                Signal::EarlySkip => {}
+            }
+            let w = match observation.signal {
+                Signal::Like => 256,
+                Signal::Engaged => 48,
+                Signal::Completed => 64,
+                Signal::PassiveCompletion => 16,
+                _ => 0,
+            };
+            let decay = (-((now - observation.at_secs) as f64) / (30.0 * 86400.0)).exp2();
+            *weights.entry(key).or_insert(0i32) += (w as f64 * decay).round() as i32;
+        }
+        let unseen: Vec<_> = tracks
+            .iter()
+            .filter(|t| !heard.contains(&t.id))
+            .copied()
+            .collect();
+        let unseen = score(&unseen)?.ids;
+        let mut familiar: Vec<_> = tracks
+            .iter()
+            .filter(|t| {
+                heard.contains(&t.id)
+                    && Some(t.id) != latest
+                    && !denied.contains(&t.id)
+                    && votes.get(&t.id) != Some(&Signal::Dislike)
+                    && weights.get(&t.id).is_some_and(|w| *w > 0)
+            })
+            .collect();
+        familiar.sort_unstable_by_key(|t| {
+            (
+                Reverse(weights[&t.id]),
+                Reverse(t.popularity),
+                Reverse(t.released),
+                t.id,
+            )
+        });
+        let mut used = BTreeSet::new();
+        let mut result = Vec::new();
+        let mut familiar = familiar.into_iter().map(|t| t.id);
+        let mut unheard = unseen.into_iter();
+        for slot in 1..=limit {
+            let from_familiar = if matches!(slot, 1 | 4 | 8) {
+                familiar.find(|id| !used.contains(id))
+            } else {
+                None
+            };
+            let next = from_familiar
+                .or_else(|| unheard.find(|id| !used.contains(id)))
+                .or_else(|| ordinary.ids.iter().copied().find(|id| !used.contains(id)));
+            if let Some(id) = next {
+                used.insert(id);
+                result.push(id);
+            } else {
+                break;
+            }
+        }
+        result
+    } else {
+        ordinary.ids
+    };
+    ids.into_iter().map(|id| positions[id as usize]).collect()
 }
 #[cfg(test)]
 mod tests {
@@ -214,5 +312,30 @@ mod tests {
         for duration in [-2, i64::MAX] {
             assert_eq!(classify(3, 1, 1, 60000, duration), 0);
         }
+    }
+    #[test]
+    fn frozen_familiar_slots_and_no_immediate_repeat() {
+        let mut frame = vec![1, 10, 1, 10, 13, 4, 0];
+        for i in 1..=13 {
+            frame.extend_from_slice(&[i, 0, 0, i, 0]);
+        }
+        for i in 1..=4 {
+            frame.extend_from_slice(&[i, 0, 0, 5, i]);
+        }
+        let result = rank_variant(&frame, Variant::FamiliarExperiment).unwrap();
+        assert_eq!(result.len(), 10);
+        assert!(result[0] < 3 && result[3] < 3 && result[7] < 3);
+        assert!(result.iter().all(|i| *i != 3));
+        assert_eq!(result.iter().filter(|i| **i < 3).count(), 3);
+        frame[2] = 3;
+        assert_eq!(
+            rank_variant(&frame, Variant::FamiliarExperiment),
+            rank_frame(&frame)
+        );
+        frame[2] = 4;
+        assert_eq!(
+            rank_variant(&frame, Variant::FamiliarExperiment),
+            rank_frame(&frame)
+        );
     }
 }

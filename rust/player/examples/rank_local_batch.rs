@@ -4,7 +4,7 @@
 use kakalist_player::recommend::{
     feedback::Signal,
     local::{compute, Generation},
-    wire::{decode, rank_frame, MAX_WORDS},
+    wire::{decode, rank_frame, rank_variant, Variant, MAX_WORDS},
     Track,
 };
 use std::collections::BTreeSet;
@@ -59,9 +59,14 @@ fn baseline(words: &[i64]) -> Option<Vec<i32>> {
 use std::io::{self, BufRead, Read, Write};
 fn main() -> io::Result<()> {
     let compare = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => false,
-        [s] if s == "--baseline" => true,
-        _ => return Err(io::Error::other("expected no flag or --baseline")),
+        [] => 0,
+        [s] if s == "--baseline" => 1,
+        [s] if s == "--familiar" => 2,
+        _ => {
+            return Err(io::Error::other(
+                "expected no flag, --baseline, or --familiar",
+            ))
+        }
     };
     let mut input = io::stdin().lock();
     let mut output = io::BufWriter::new(io::stdout().lock());
@@ -91,10 +96,10 @@ fn main() -> io::Result<()> {
                 .map(str::parse::<i64>)
                 .collect::<Result<_, _>>()
                 .ok()?;
-            if compare {
-                baseline(&fields)
-            } else {
-                rank_frame(&fields)
+            match compare {
+                1 => baseline(&fields),
+                2 => rank_variant(&fields, Variant::FamiliarExperiment),
+                _ => rank_frame(&fields),
             }
         });
         if let Some(indices) = result {
