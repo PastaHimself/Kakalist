@@ -155,3 +155,61 @@ fn whole_snapshot_ambiguous_or_forbidden_fails_closed() {
     f.recent.origin = Origin::ProviderResponse;
     assert!(compose(f).unwrap().is_empty()); // denied lanes are never inspected.
 }
+
+#[test]
+fn soft_quotas_keep_strict_prefix_then_use_remaining_unheard_in_rotation() {
+    let c: Vec<_> = (1..=24).map(row).collect();
+    let lib: Vec<_> = (10..=20).collect();
+    let soft = |f: Inputs<'_>| {
+        compose_soft(f)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.media)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        soft(frame(&c, &[], &[], &lib)),
+        (10..20).collect::<Vec<_>>()
+    );
+    let mut small = frame(&c, &[], &[], &lib);
+    small.limit = 1;
+    assert_eq!(soft(small), vec![10]);
+    let (r, t) = ([4, 3], [5]);
+    let base = frame(&c, &r, &t, &lib);
+    assert_eq!(ids(base), vec![4, 5, 10, 3, 11, 12]);
+    assert_eq!(
+        soft(frame(&c, &r, &t, &lib)),
+        vec![4, 5, 10, 3, 11, 12, 13, 14, 15, 16]
+    );
+    let r = [3, 4, 5, 6, 7, 8, 9];
+    let t = [10, 11, 12, 13, 14, 15, 16];
+    assert_eq!(
+        soft(frame(&c, &r, &t, &[])),
+        vec![3, 10, 4, 11, 5, 12, 6, 7, 13, 8]
+    );
+}
+#[test]
+fn soft_never_fills_from_replay_artist_saturation_or_unpermitted_lane() {
+    let mut c: Vec<_> = (1..=10).map(row).collect();
+    c[2].hearing = Hearing::Heard;
+    c[3].policy = Policy::Blocked;
+    c[4].availability = Availability::Unknown;
+    for x in &mut c[5..9] {
+        x.artist = 6;
+    }
+    let mut f = frame(&c, &[], &[10], &[3, 4, 5, 6, 7, 8, 9, 6, 7]);
+    f.taste.origin = Origin::ProviderResponse;
+    assert_eq!(
+        compose_soft(f).unwrap(),
+        vec![
+            Pick {
+                media: 6,
+                source: Source::Library
+            },
+            Pick {
+                media: 7,
+                source: Source::Library
+            }
+        ]
+    );
+}

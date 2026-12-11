@@ -103,6 +103,14 @@ struct Group {
 /// Relative order survives within each lane. Unfillable slots are omitted, never paid back
 /// with replay or unapproved data. Consumers must recheck current rights before use.
 pub fn compose(input: Inputs<'_>) -> Result<Vec<Pick>, Reject> {
+    assemble(input, false)
+}
+/// Experimental soft quotas: preserve the entire strict prefix, then redistribute unused slots
+/// among the remaining eligible unheard entries in recent/taste/library rotation.
+pub fn compose_soft(input: Inputs<'_>) -> Result<Vec<Pick>, Reject> {
+    assemble(input, true)
+}
+fn assemble(input: Inputs<'_>, redistribute: bool) -> Result<Vec<Pick>, Reject> {
     if !input.local_consent {
         return Err(Reject::NoConsent);
     }
@@ -163,9 +171,9 @@ pub fn compose(input: Inputs<'_>) -> Result<Vec<Pick>, Reject> {
     let mut out = Vec::with_capacity(input.limit);
     let order = [0, 1, 2, 0, 1, 0, 2, 1, 0, 2];
     let sources = [Source::Recent, Source::Taste, Source::Library];
-    for &lane in order.iter().cycle().take(input.limit) {
+    let mut next = |lane: usize| {
         if !enabled[lane] {
-            continue;
+            return None;
         }
         while let Some(&id) = lanes[lane].ranked.get(pos[lane]) {
             pos[lane] += 1;
@@ -186,11 +194,32 @@ pub fn compose(input: Inputs<'_>) -> Result<Vec<Pick>, Reject> {
             }
             used.insert(identity);
             *artists.entry(row.artist).or_default() += 1;
-            out.push(Pick {
+            return Some(Pick {
                 media: id,
                 source: sources[lane],
             });
-            break;
+        }
+        None
+    };
+    for &lane in order.iter().cycle().take(input.limit) {
+        if let Some(pick) = next(lane) {
+            out.push(pick);
+        }
+    }
+    if redistribute {
+        while out.len() < input.limit {
+            let start = out.len();
+            for lane in 0..3 {
+                if let Some(pick) = next(lane) {
+                    out.push(pick);
+                }
+                if out.len() == input.limit {
+                    break;
+                }
+            }
+            if out.len() == start {
+                break;
+            }
         }
     }
     Ok(out)
