@@ -17,13 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * A private WAV ID contains a content hash. Treat it as no current item for
- * both Discord and regular listening history, not as a global opt-out.
- */
-internal fun SongItem?.forAndroidReporting(): SongItem? =
-    this?.takeUnless { it.isLocal && it.id.startsWith(RustOfflineCopies.PREFIX) }
-
 internal class AndroidListeningHistory(
     private val player: AndroidPlaybackPlayer,
     private val scope: CoroutineScope,

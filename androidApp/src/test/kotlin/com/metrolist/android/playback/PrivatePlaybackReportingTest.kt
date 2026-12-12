@@ -2,6 +2,11 @@ package com.metrolist.android.playback
 
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.utils.redactPrivatePlaybackIds
+import com.metrolist.shared.youtube.playback.PlaybackEventKind
+import com.metrolist.shared.youtube.playback.PlaybackEventLog
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import com.russhwolf.settings.MapSettings
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +20,32 @@ class PrivatePlaybackReportingTest {
     private val regular = SongItem("ordinary", "Ordinary", null, emptyList(), null)
     private val local = regular.copy(id = "local_regular", isLocal = true)
     private val privateWav = local.copy(id = "local_rust_session_" + "a".repeat(64))
+
+    @Test
+    fun privateIncomingOutgoingAndFailureIdsCannotBecomeCrashContext() {
+        assertTrue(isPrivatePlaybackReport(privateWav.id, regular.id))
+        assertTrue(isPrivatePlaybackReport(regular.id, privateWav.id))
+        assertTrue(isPrivatePlaybackReport(null, null, privateWav.id))
+        assertFalse(isPrivatePlaybackReport(local.id, regular.id, regular.id))
+        assertFalse(isPrivatePlaybackReport(null, null))
+    }
+
+    @Test
+    fun formattedDebugAndApplicationEventsDoNotExposePrivateHashes() {
+        val message = "previous=${privateWav.id} now=${regular.id} private=${privateWav.id}"
+        assertEquals("previous=<private-local> now=ordinary private=<private-local>", redactPrivatePlaybackIds(message))
+        assertSame(regular.id, redactPrivatePlaybackIds(regular.id))
+        try {
+            PlaybackEventLog.info(PlaybackEventKind.PLAYER, "Starting", videoId = privateWav.id)
+            assertEquals("<private-local>", PlaybackEventLog.events.value.last().videoId)
+            PlaybackEventLog.info(PlaybackEventKind.PLAYER, "Next", videoId = regular.id,
+                details = mapOf("previousResourceId" to privateWav.id))
+            assertEquals(regular.id, PlaybackEventLog.events.value.last().videoId)
+            assertFalse(PlaybackEventLog.events.value.takeLast(2).any { it.toLogLine().contains(privateWav.id) })
+        } finally {
+            PlaybackEventLog.clear()
+        }
+    }
 
     @Test
     fun discordInputClearsOnlyForPrivateLocalItems() {

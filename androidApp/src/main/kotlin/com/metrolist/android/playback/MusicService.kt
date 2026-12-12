@@ -1738,7 +1738,7 @@ class MusicService :
                 player.currentSong.value to player.currentPlaybackResource.value
             }.distinctUntilChanged().collect { (song, resource) ->
                 when {
-                    song == null -> {
+                    song == null || isPrivatePlaybackReport(song.id, resource?.videoId) -> {
                         PlaybackErrorReporter.clearActivePlayback()
                     }
 
