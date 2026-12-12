@@ -11,19 +11,20 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmark_android_library import disposable_runner, wait_for
-from home_ab.nofling import anchor, matching, process_id, restore_in_place
+from home_ab.nofling import anchor, matching, measure as nofling, process_id, restore_in_place
 from home_trace.capture import PKG
 from profile_android_interaction import field, frame_summary
 
 SOURCE = "1c8951f7a4b3cfa93bf876ea5f16bf21b77486e2"
 LIMIT = 96 * 1024 * 1024
-DURATION = 65
+DURATION = 80
 # Drain throughout so the startup prefix isn't silently displaced by later frames.
 CONFIG = """
 duration_ms: %d
 buffers { size_kb: 24576 fill_policy: RING_BUFFER }
 write_into_file: true
 file_write_period_ms: 1000
+flush_period_ms: 2000
 max_file_size_bytes: %d
 data_sources { config { name: "linux.ftrace" ftrace_config {
   ftrace_events: "sched/sched_switch" ftrace_events: "sched/sched_waking"
@@ -50,31 +51,94 @@ def layout_hint(width_px, density_dpi):
                 height_delta_dp=round(grid_height(cols, 2) - grid_height(3, 3), 2))
 
 
-def measure(shell):
+def stamp(shell):
     # Guest CLOCK_BOOTTIME, sampled at /proc/uptime precision (~10 ms); not exact frame boundaries.
-    def stamp():
-        return round(float(shell("cat", "/proc/uptime").split()[0]) * 1e9)
+    return round(float(shell("cat", "/proc/uptime").split()[0]) * 1e9)
 
-    def frames():
-        return frame_summary(shell("dumpsys", "gfxinfo", PKG), PKG)
 
-    stop = stamp()
+def launch_home(shell):
+    stop = stamp(shell)
     shell("am", "force-stop", PKG)
-    launch = stamp()
+    launch = stamp(shell)
     status = shell("am", "start", "-W", "-n", PKG + "/com.metrolist.android.MainActivity",
                    "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
     if not re.search(r"^Status:\s*ok\s*$", status, re.M):
         raise ValueError("Home failed to launch")
-    displayed = stamp()
+    return dict(before_stop_ns=stop, launch_ns=launch, am_return_ns=stamp(shell),
+                launch_total_ms=field(status, "TotalTime"))
+
+
+def held_drag(shell, rect):
+    # Same external test-APK driver as the calibrated positive control. Never run in the target.
+    def apk(pkg):
+        location = shell("pm", "path", pkg).strip()
+        if not re.fullmatch(r"package:/[a-zA-Z0-9_=/+.~-]+/base\.apk", location):
+            raise ValueError("Expected a single base APK")
+        return location[len("package:"):]
+
+    x, y, xx, yy = rect
+    classpath = apk(PKG + ".test") + ":" + apk(PKG)
+    args = ("env", "CLASSPATH=" + classpath, "app_process", "/system/bin",
+            "com.metrolist.android.perf.HomeTouchDriver", str((x + xx) // 2),
+            str(y + 3 * (yy - y) // 4), str(y + (yy - y) // 4), "3", "hold")
+
+    def drive():
+        begin = stamp(shell)
+        result = shell(*args).strip()
+        end = stamp(shell)
+        ok = re.fullmatch(r"HOME_TOUCH_OK strokes=3 max_late_ms=(\d+)", result)
+        if not ok or int(ok[1]) > 60:
+            raise ValueError("Failed or late held drag")
+        return dict(start_ns=begin, end_ns=end, max_input_late_ms=int(ok[1]))
+
+    return drive
+
+
+def early_swipe(shell, rect, top, prior_pid):
+    # Different run. Do NOT poll the UI or reset counters before the first touch.
+    x, y, xx, yy = rect
+    xmid = str((x + xx) // 2)
+    high, low = str(y + (yy - y) // 4), str(y + 3 * (yy - y) // 4)
+    timing = launch_home(shell)
+    shell("input", "swipe", xmid, low, xmid, high, "650")
+    end = stamp(shell)
+    viewport, marks = wait_for(shell, PKG, anchor)
+    confirmed = stamp(shell)
+    pid = process_id(shell, PKG)
+    if pid == prior_pid or viewport != rect:
+        raise ValueError("Early test requires a new process and identical viewport")
+
+    def read():
+        box, rows = wait_for(shell, PKG, anchor)
+        if box != rect or process_id(shell, PKG) != pid:
+            raise ValueError("Early viewport or process changed")
+        return rows
+
+    # A fully swallowed gesture is evidence too. Do not retry until a swipe happens to work.
+    settled = read()
+    advanced = matching(marks, settled) and marks[0][0] > top[0][0] and marks[-1][0] > top[-1][0]
+    restore_in_place(shell, PKG, pid, rect, top, read)
+    restored = read()
+    if not matching(top, restored):
+        raise ValueError("Early top failed verification")
+    return dict(**timing, pid=int(pid), swipe_command_end_ns=end, rows_confirmed_by_ns=confirmed,
+                post_swipe_anchors=marks, settled_anchors=settled, restored_top=restored,
+                advanced=advanced, scope="One launch-to-swipe attempt. Start inferred from previous top, "
+                "not observed. Confirm actual touch delivery in trace; no pre-touch content-ready claim.")
+
+
+def measure(shell):
+    def frames():
+        return frame_summary(shell("dumpsys", "gfxinfo", PKG), PKG)
+
+    timing = launch_home(shell)
     rect, top = wait_for(shell, PKG, anchor)
-    confirmed = stamp()
+    confirmed = stamp(shell)
     if top[0][0] != 1 or top[-1][0] >= 96:
         raise ValueError("Expected first synthetic Home viewport")
     pid = process_id(shell, PKG)
     startup = frames()
-    x, y, xx, yy = rect
-    xmid = str((x + xx) // 2)
-    high, low = str(y + (yy - y) // 4), str(y + 3 * (yy - y) // 4)
+    drive = held_drag(shell, rect)
 
     def read():
         viewport, marks = wait_for(shell, PKG, anchor)
@@ -86,20 +150,14 @@ def measure(shell):
         if not matching(start, top):
             raise ValueError("Unmatched top anchors")
         shell("dumpsys", "gfxinfo", PKG, "reset")
-        gestures = []
-        for _ in range(3):
-            begin = stamp()
-            shell("input", "swipe", xmid, low, xmid, high, "385")
-            gestures.append([begin, stamp()])
-            time.sleep(.35)
-        end_ns = stamp()
+        drag = drive()
         counters = frames()
         end = read()
         if end[0][0] <= top[0][0] or end[-1][0] <= top[-1][0]:
             raise ValueError("Home did not advance")
         if counters["total_frames"] < 10 or "p95_ms" not in counters:
             raise ValueError("Incomplete frame evidence")
-        return dict(start_ns=gestures[0][0], end_ns=end_ns, gestures_ns=gestures,
+        return dict(**drag,
                     start_anchors=start, end_anchors=end, gfxinfo=counters)
 
     first = forward(top)
@@ -108,12 +166,51 @@ def measure(shell):
     density = int(re.findall(r"density:\s*(\d+)", shell("wm", "density"))[-1])
     return dict(pid=int(pid), package=PKG, clock="guest boottime (10 ms stamps)", viewport_px=rect,
                 anchor_units="[synthetic row number, top px, bottom px] relative to viewport",
-                density_dpi=density, layout_hint=layout_hint(xx - x, density),
-                before_stop_ns=stop, launch_ns=launch, am_return_ns=displayed,
-                launch_total_ms=field(status, "TotalTime"), rows_confirmed_by_ns=confirmed,
+                density_dpi=density, layout_hint=layout_hint(rect[2] - rect[0], density),
+                **timing, rows_confirmed_by_ns=confirmed,
+                matched_route=matching(first["end_anchors"], repeat["end_anchors"]),
                 startup_gfxinfo=startup, first=first, repeat=repeat,
                 scope="API35 debug synthetic; no artwork or Speed Dial. UI dump confirms rows late; not first paint. "
-                      "Startup gfxinfo spans launch through confirmation. Compare gesture ends before claiming parity.")
+                      "Startup gfxinfo spans launch through confirmation. Held drag times bound the driver process, not exact touches.")
+
+
+def pairs(shell):
+    samples = []
+    for _ in range(3):
+        pair = nofling(shell, PKG)
+        pair["matched_route"] = matching(pair["first_scroll"]["anchors"], pair["repeat_scroll"]["anchors"])
+        samples.append(pair)
+    return samples
+
+
+def compiler(shell):
+    # Package-specific Android 15 ART output only; do not export app paths or device logs.
+    dump = shell("pm", "art", "dump", PKG)
+    if f"[{PKG}]" not in dump:
+        return None
+    groups = re.findall(r"(?m)^\s*path: \S+/base\.apk\s+x86_64: \[status=([a-z-]+)\]", dump)
+    return groups[0] if len(groups) == 1 else None
+
+
+def compile_control(shell, baseline_status):
+    # Last, only on the already-verified disposable offline emulator. No release or profile input.
+    result = dict(scope="Same diagnostic APK, later in run. Not a release or randomized comparison.")
+    try:
+        before = compiler(shell)
+        result["before"] = before
+        if baseline_status != before or before not in ("verify", "speed-profile", "run-from-apk", "run-from-apk-fallback"):
+            return dict(result, status="no verified compilation contrast")
+        shell("am", "force-stop", PKG)
+        response = shell("pm", "compile", "-m", "speed", "-f", PKG).strip()
+        result["after"] = compiler(shell)
+        if response != "Success" or result["after"] != "speed":
+            return dict(result, status="speed compilation not verified")
+        samples = pairs(shell)
+        if compiler(shell) != "speed":
+            return dict(result, status="compiler state changed")
+        return dict(result, status="speed verified", samples=samples)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        return dict(result, status="optional control unavailable", error=type(error).__name__)
 
 
 def capture(cmd, folder, benchmark):
@@ -126,11 +223,19 @@ def capture(cmd, folder, benchmark):
     samples = json.loads(benchmark.read_text())
     if not samples["build"].startswith("source=" + SOURCE + ";") or len(samples["samples"]) != 3:
         raise ValueError("Unmatched Home sample provenance")
+    try:
+        baseline_status = compiler(shell)
+    except (OSError, subprocess.SubprocessError):
+        baseline_status = None
+    calibration = nofling(shell, PKG, calibrate=True)
+    baseline = pairs(shell)
     guest = "/data/misc/perfetto-traces/kakalist-" + uuid.uuid4().hex + ".pftrace"
     try:
         started = time.monotonic()
         cmd("shell", "perfetto", "--background-wait", "--txt", "-c", "-", "-o", guest, stdin=CONFIG)
         result = measure(shell)
+        result["early"] = early_swipe(shell, result["viewport_px"], result["first"]["start_anchors"],
+                                      str(result["pid"]))
         elapsed = time.monotonic() - started
         if elapsed > DURATION - 3:
             raise ValueError("Gesture sequence outlasted the trace budget")
@@ -143,9 +248,13 @@ def capture(cmd, folder, benchmark):
             raise ValueError("Missing or potentially truncated capture")
         result["trace_sha256"] = hashlib.sha256(dest.read_bytes()).hexdigest()
         result["untraced_benchmark"] = samples
-        (folder / "window.json").write_text(json.dumps(result, indent=2) + "\n")
+        result["calibration"] = calibration
+        result["held_pairs"] = baseline
     finally:
         shell("rm", "-f", guest)
+    result["baseline_compiler"] = baseline_status
+    result["compile_control"] = compile_control(shell, baseline_status)
+    (folder / "window.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
 if __name__ == "__main__":
@@ -156,7 +265,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     def command(*parts, stdin=None):
+        limit = 180 if parts[:3] == ("shell", "pm", "compile") else 60
         return subprocess.run(["adb", "-s", args.serial, *parts], input=stdin, text=True,
-                              capture_output=True, check=True, timeout=60).stdout
+                              capture_output=True, check=True, timeout=limit).stdout
 
     capture(command, args.out, args.benchmark)

@@ -277,7 +277,7 @@ jobs:
               echo "Home: single-build debug emulator, offline synthetic rows, no artwork; NOT before/after."
               cat "$RUNNER_TEMP/home-benchmark.json"
               if [[ "${HOME_LAUNCH_PROBE:-}" == true ]]; then
-                timeout -k 5 150 python3 scripts/home_trace/launch.py --serial "$ANDROID_SERIAL" \
+                timeout -k 5 600 python3 scripts/home_trace/launch.py --serial "$ANDROID_SERIAL" \
                   --benchmark "$RUNNER_TEMP/home-benchmark.json" --out "$RUNNER_TEMP/home-trace"
                 cat "$RUNNER_TEMP/home-trace/window.json"
                 touch "$RUNNER_TEMP/home-trace-verified"
