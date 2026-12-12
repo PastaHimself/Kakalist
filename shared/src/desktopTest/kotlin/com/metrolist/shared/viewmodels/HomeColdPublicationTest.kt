@@ -163,7 +163,7 @@ class HomeColdPublicationTest {
             ),
         )
         assertEquals(2, encodes)
-        assertEquals(listOf("pin"), stored)
+        assertEquals("pin", stored.single())
         encodes = 0
         assertFalse(
             flow.persistLatestHomePage(
