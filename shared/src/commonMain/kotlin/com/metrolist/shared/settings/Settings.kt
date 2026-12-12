@@ -1415,14 +1415,22 @@ class Settings(
                     .sortedBy(PortableSetting::key),
         )
 
-    internal fun getHomeSectionVisibilityMap(): Map<String, Boolean> =
-        if (homeSectionVisibility.trimStart().startsWith("{")) {
-            runCatching { Json.decodeFromString<Map<String, Boolean>>(homeSectionVisibility) }.getOrDefault(emptyMap())
-        } else {
-            Regex("(?:^|,)(.*?):(true|false)(?=,|$)")
-                .findAll(homeSectionVisibility)
-                .associate { it.groupValues[1] to (it.groupValues[2] == "true") }
+    // Home consults visibility for every shelf and speed-dial gate. Decode once per
+    // preference change, including legacy-key migrations, not once per lookup.
+    private val decodedHomeVisibility by derivedStateOf {
+        val raw = homeSectionVisibility
+        when {
+            raw.isBlank() -> emptyMap()
+            raw.trimStart().startsWith("{") ->
+                runCatching { Json.decodeFromString<Map<String, Boolean>>(raw) }.getOrDefault(emptyMap())
+            else ->
+                Regex("(?:^|,)(.*?):(true|false)(?=,|$)")
+                    .findAll(raw)
+                    .associate { it.groupValues[1] to (it.groupValues[2] == "true") }
         }
+    }
+
+    internal fun getHomeSectionVisibilityMap(): Map<String, Boolean> = decodedHomeVisibility
 
     fun shouldShowHomeSection(
         sectionKey: String,

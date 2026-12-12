@@ -471,21 +471,26 @@ object HomeShelfBuilder {
                     isPersonal = source.isPersonal,
                 )
             }
-        }.sortedBy { shelf ->
-            if (shelf.key == "speed_dial") {
-                -1
-            } else if (shelf.style == HomeShelfStyle.MOOD_AND_GENRES) {
-                sourceSections.size + 1
-            } else {
-                sourceFor(shelf)?.let { source ->
-                    sourceSections
-                        .indexOfFirst {
-                            it.title == source.title && it.browseId == source.browseId && it.params == source.params &&
-                                it.subtitle == source.subtitle
-                        }.takeIf { it >= 0 }
-                } ?: sourceSections.size
-            }
-        }.filterRenderable(pageWidth)
+        }.map { shelf ->
+            // The enriched shelf may match a different source. Resolve its ordering
+            // key once, not once per comparator invocation during the first layout.
+            val order =
+                when {
+                    shelf.key == "speed_dial" -> -1
+                    shelf.style == HomeShelfStyle.MOOD_AND_GENRES -> sourceSections.size + 1
+                    else ->
+                        sourceFor(shelf)?.let { source ->
+                            sourceSections
+                                .indexOfFirst {
+                                    it.title == source.title && it.browseId == source.browseId && it.params == source.params &&
+                                        it.subtitle == source.subtitle
+                                }.takeIf { it >= 0 }
+                        } ?: sourceSections.size
+                }
+            order to shelf
+        }.sortedBy { it.first }
+            .map { it.second }
+            .filterRenderable(pageWidth)
             .filter { isVisible(it.visibilityKey, it.title, it.legacyVisibilityKey) } +
             state.chipFeeds.flatMapIndexed { feedIndex, feed ->
                 feed.sections

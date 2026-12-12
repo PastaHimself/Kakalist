@@ -65,6 +65,7 @@ import com.metrolist.shared.utils.withArtworkCacheRevision
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -103,7 +104,7 @@ private const val HOME_LOG_TAG = "HomeViewModel"
 private const val HOME_SNAPSHOT_SECTIONS = 8
 private const val HOME_SNAPSHOT_ITEMS = 24
 
-private class HomeLibraryRevisionChangedException : Exception()
+internal class HomeLibraryRevisionChangedException : Exception()
 
 internal data class HomeUserPlaylistSnapshot(
     val revision: Long,
@@ -180,6 +181,66 @@ internal fun HomeViewModel.HomeUiState.primaryHomeContentLoaded(
         continuation = null,
         requestedHomeContinuations = emptySet(),
     )
+
+// Home can receive pins, block edits and a different account while the first page is
+// being prepared. Keep the section scans and filtering off the UI dispatcher, then
+// publish only if those inputs are still current. Never retry a superseded request.
+internal suspend fun MutableStateFlow<HomeViewModel.HomeUiState>.publishPrimaryHome(
+    publicationMutex: Mutex,
+    libraryIsCurrent: () -> Boolean,
+    publishOn: CoroutineDispatcher = Dispatchers.Main.immediate,
+    isCurrent: () -> Boolean,
+    prepare: (HomeViewModel.HomeUiState) -> HomeViewModel.HomeUiState,
+    retain: (HomeViewModel.HomeUiState) -> Unit,
+): Boolean {
+    while (true) {
+        val base = value
+        val version = BlockedContent.version.value
+        val filters = BlockedContent.snapshot()
+        val (raw, visible) =
+            withContext(Dispatchers.Default) {
+                val page = prepare(base)
+                page to page.withoutBlockedContent()
+            }
+        val published =
+            withContext(publishOn) {
+                // Serialize this short commit with library revision changes, not
+                // the worker's projection. A stale library must be fetched anew.
+                publicationMutex.withLock {
+                    when {
+                        !isCurrent() -> false
+                        !libraryIsCurrent() -> throw HomeLibraryRevisionChangedException()
+                        version != BlockedContent.version.value || filters != BlockedContent.snapshot() -> null
+                        !compareAndSet(base, visible) -> null
+                        else -> {
+                            retain(raw)
+                            true
+                        }
+                    }
+                }
+            }
+        if (published != null) return published
+    }
+}
+
+// A pin or metadata edit can land mid-encode. Coalesce one newer snapshot without
+// repeating the Room queries; under sustained churn yield to the normal collector.
+internal suspend fun StateFlow<HomeViewModel.HomeUiState>.persistLatestHomePage(
+    compatible: (HomeViewModel.HomeUiState) -> Boolean,
+    encode: (HomeViewModel.HomeUiState) -> String?,
+    store: (HomeViewModel.HomeUiState, String?) -> Unit,
+): Boolean {
+    repeat(2) {
+        val candidate = value
+        if (!compatible(candidate)) return false
+        val payload = withContext(Dispatchers.Default) { encode(candidate) }
+        if (value === candidate && compatible(candidate)) {
+            store(candidate, payload)
+            return true
+        }
+    }
+    return false
+}
 
 internal fun List<ArtistTiny>.withFallbackMetadata(fallback: List<ArtistTiny>): List<ArtistTiny> {
     val fallbackArtists = fallback.associateBy { it.name }
@@ -402,9 +463,9 @@ class HomeViewModel(
                     lastKnownLocaleSignature = "${locale.hl}:${locale.gl}"
                     cachedAllContent = restored
                 }
-                // The snapshot may have been written with the other
-                // recommendations mode; rebuild picks for the current setting.
-                rebuildQuickPicks()
+                // The history/settings collector already emits once on startup. Let it
+                // rebuild for the current mode instead of doing a second pair of Room
+                // queries and a full cache encode before starting the pin observer.
                 scope.launch {
                     val restoredMetadata =
                         database
@@ -840,14 +901,15 @@ class HomeViewModel(
                         }
                         var userPlaylists = userPlaylistsSnapshot.playlists
                         val chartSections = findSectionsByBrowseId(hydratedPrimarySections, "FEmusic_charts")
-                        withContext(Dispatchers.Main.immediate) {
-                            if (generation != contentLoadGeneration ||
-                                sessionKey != GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()
-                            ) {
-                                return@withContext
-                            }
-                            _uiState.update { state ->
-                                val primaryState =
+                        val published =
+                            _uiState.publishPrimaryHome(
+                                publicationMutex = quickPicksRebuildMutex,
+                                libraryIsCurrent = { isCurrentHomeLibraryRevision(userPlaylistsSnapshot.revision, librarySnapshotRevision) },
+                                isCurrent = {
+                                    generation == contentLoadGeneration &&
+                                        sessionKey == GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()
+                                },
+                                prepare = { state ->
                                     state
                                         .primaryHomeContentLoaded(
                                             sections = hydratedPrimarySections,
@@ -874,6 +936,8 @@ class HomeViewModel(
                                                     .flatMap { it.items.filterIsInstance<PlaylistItem>() },
                                             sections = uncategorizedHomeSections(hydratedPrimarySections),
                                         )
+                                },
+                            ) { primaryState ->
                                 primaryContentSnapshot = primaryState
                                 if (!isFiltered) {
                                     publishedPrimaryAllContent.value =
@@ -888,9 +952,8 @@ class HomeViewModel(
                                     cachedSelectedChipContent = chipPrimaryState
                                     publishedPrimaryChipContent.value = generation to chipPrimaryState
                                 }
-                                primaryState.withoutBlockedContent()
                             }
-                        }
+                        if (!published) return@supervisorScope
                         if (generation != contentLoadGeneration) return@supervisorScope
                         primaryContentPublished = true
                         Logger.d(
@@ -1512,8 +1575,14 @@ class HomeViewModel(
             } else {
                 cacheAllContentState(updated)
             }
-            saveLastHomePage(updated)
-            true
+            _uiState.persistLatestHomePage(
+                compatible = { page ->
+                    generation == contentLoadGeneration && page.selectedChip == selectedChip &&
+                        page.canRebuildQuickPicks() && page.quickPicks == publishedQuickPicks
+                },
+                encode = ::encodeLastHomePage,
+                store = ::storeLastHomePage,
+            )
         }
 
     // The mode change applies to the cached All feed too; rebuild its picks so
@@ -2005,20 +2074,32 @@ class HomeViewModel(
     }
 
     private fun saveLastHomePage(state: HomeUiState) {
-        if (state.hasNoHomeContent() || state.sessionKey != GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()) return
+        storeLastHomePage(state, encodeLastHomePage(state))
+    }
+
+    private fun encodeLastHomePage(state: HomeUiState): String? {
+        if (state.hasNoHomeContent() || state.sessionKey != GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()) return null
+        return try {
+            homeCacheJson.encodeToString(
+                state.startupSnapshot().copy(
+                    contentLocaleSignature = currentContentLocaleSignature(),
+                    isLoading = false,
+                    isRefreshing = false,
+                    isRevalidating = false,
+                    isContentLoading = false,
+                    isLoadingMore = false,
+                    error = null,
+                ),
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun storeLastHomePage(state: HomeUiState, payload: String?) {
+        if (payload == null || state.sessionKey != GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()) return
         try {
-            Settings.shared.lastHomePageJson =
-                homeCacheJson.encodeToString(
-                    state.startupSnapshot().copy(
-                        contentLocaleSignature = currentContentLocaleSignature(),
-                        isLoading = false,
-                        isRefreshing = false,
-                        isRevalidating = false,
-                        isContentLoading = false,
-                        isLoadingMore = false,
-                        error = null,
-                    ),
-                )
+            Settings.shared.lastHomePageJson = payload
         } catch (_: Exception) {
         }
     }
