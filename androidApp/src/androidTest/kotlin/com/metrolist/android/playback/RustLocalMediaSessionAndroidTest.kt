@@ -38,10 +38,10 @@ class RustLocalMediaSessionAndroidTest {
         return t.get()
     }
 
-    private fun until(label: String, test: () -> Boolean) {
+    private fun until(label: String, diagnostics: () -> String = { "" }, test: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + 12_000
         while (!main(test)) {
-            if (SystemClock.elapsedRealtime() > end) fail("Timed out: " + label)
+            if (SystemClock.elapsedRealtime() > end) fail("Timed out: " + label + main(diagnostics))
             SystemClock.sleep(50)
         }
     }
@@ -96,6 +96,30 @@ class RustLocalMediaSessionAndroidTest {
         file.writeBytes(b.array())
     }
 
+    /** One main-thread observation. Diagnostics contain ordinals, not file or snapshot IDs. */
+    private data class SourceState(
+        val controllerState: Int,
+        val serviceState: Int,
+        val playWhenReady: Boolean,
+        val controllerPlaying: Boolean,
+        val servicePlaying: Boolean,
+        val controllerMs: Long,
+        val serviceMs: Long,
+        val queueIndex: Int,
+        val queueOccurrences: List<Int>,
+        val currentOccurrence: Int,
+    ) {
+        fun readyPaused() = controllerState == Player.STATE_READY && serviceState == Player.STATE_READY &&
+            !playWhenReady && !controllerPlaying && !servicePlaying
+
+        fun assertSource(stage: String) {
+            assertTrue("$stage: expected READY and paused on both sides: $this", readyPaused())
+            assertEquals("$stage: queue index", 1, queueIndex)
+            assertEquals("$stage: source order (-1 means unknown)", listOf(0, 1, 2), queueOccurrences)
+            assertEquals("$stage: current occurrence", 1, currentOccurrence)
+        }
+    }
+
     /** Only the existing offline, emulator-only browse pass may call this. */
     private fun verifySavedTogether(
         svc: MusicService,
@@ -105,29 +129,50 @@ class RustLocalMediaSessionAndroidTest {
         expectedSong: String,
     ) {
         // All three source rows are A. Only the first occurrence has a Related button.
-        main { controller.pause() }
-        until("paused source before browsing") {
-            controller.playbackState == Player.STATE_READY && !controller.playWhenReady &&
-                !controller.isPlaying && !svc.player.isPlaying.value
-        }
-        val pausedAt = main { controller.currentPosition }
         val sourceOccurrences = List(3) { "native:$source:$it" }
-        fun unchanged() = main {
+        fun observe(): SourceState {
             val queue = svc.player.queueState.value
-            controller.playbackState == Player.STATE_READY && !controller.playWhenReady &&
-                !controller.isPlaying && !svc.player.isPlaying.value &&
-                kotlin.math.abs(controller.currentPosition - pausedAt) < 300L &&
-                queue.currentIndex == 1 && queue.entries.map { it.song.playlistOccurrenceId } == sourceOccurrences &&
-                svc.player.currentSong.value?.playlistOccurrenceId == sourceOccurrences[1]
+            return SourceState(
+                controller.playbackState, svc.player.playbackState, controller.playWhenReady,
+                controller.isPlaying, svc.player.isPlaying.value,
+                controller.currentPosition, svc.player.getRealtimePositionMs(), queue.currentIndex,
+                queue.entries.map { sourceOccurrences.indexOf(it.song.playlistOccurrenceId) },
+                sourceOccurrences.indexOf(svc.player.currentSong.value?.playlistOccurrenceId),
+            )
         }
-        assertTrue(unchanged())
+
+        // Media3 masks pause locally before the session's clock update. Use the same
+        // explicit paused seek as the save pass, not adjacent reads during that handoff.
+        main { controller.pause() }
+        val diagnostic = { "; actual: " + observe() }
+        lateinit var paused: SourceState
+        until("paused source before browsing", diagnostic) {
+            paused = observe()
+            paused.readyPaused()
+        }
+        paused.assertSource("Before seek")
+        main { controller.seekTo(3000L) }
+        until("READY and paused at 3000 ± 250 ms on both clocks", diagnostic) {
+            paused = observe()
+            paused.readyPaused() && paused.controllerMs in 2750L..3250L && paused.serviceMs in 2750L..3250L
+        }
+        paused.assertSource("Before browsing")
+
+        fun assertUnchanged(stage: String) {
+            val actual = main { observe() }
+            actual.assertSource(stage)
+            assertTrue("$stage: controller moved from ${paused.controllerMs} to ${actual.controllerMs} ms",
+                kotlin.math.abs(actual.controllerMs - paused.controllerMs) < 300L)
+            assertTrue("$stage: service moved from ${paused.serviceMs} to ${actual.serviceMs} ms",
+                kotlin.math.abs(actual.serviceMs - paused.serviceMs) < 300L)
+        }
         clickAppLabel("New playlist")
         clickAppLabel("Browse saved offline sets")
         clickAppLabel("Set ${source.take(10)} · 3 tracks")
         clickAppLabel("Related")
         val label = "Set ${sibling.take(10)} · track 4 · together in 1 set"
         awaitAppLabel(label)
-        assertTrue("Browsing must not replace the paused queue", unchanged())
+        assertUnchanged("After browsing")
 
         // Simulate the synthetic target disappearing between display and selection.
         val copy = requireNotNull(RustOfflineCopies.local(inst.targetContext, expectedSong))
@@ -136,7 +181,7 @@ class RustLocalMediaSessionAndroidTest {
         try {
             clickAppLabel(label)
             awaitAppLabel("A set changed or media is missing. Go back and try again.")
-            assertTrue("A stale pick must leave the old session intact", unchanged())
+            assertUnchanged("After stale selection")
         } finally {
             check(hidden.renameTo(copy))
         }
