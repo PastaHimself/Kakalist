@@ -40,7 +40,10 @@ jobs:
           pin=1c8951f7a4b3cfa93bf876ea5f16bf21b77486e2
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/rust-android-playlist.yml' \
-            ':(exclude)scripts/home_trace/launch.py' ':(exclude)scripts/test_home_launch_trace.py'
+            ':(exclude)scripts/home_trace/launch.py' ':(exclude)scripts/test_home_launch_trace.py' \
+            ':(exclude)scripts/phone_perf/scoped_crash.py' ':(exclude)scripts/phone_perf/pinned.py' \
+            ':(exclude)scripts/phone_perf/test_pinned.py'
+          python3 -B -m unittest discover -s scripts/phone_perf
           python3 -B -m unittest discover -s scripts -p 'test_home_launch_trace.py'
           git checkout --detach "$pin"
           test "$(git rev-parse HEAD)" = "$pin"
@@ -118,7 +121,7 @@ jobs:
     env:
       TARGET_API: ${{ matrix.api }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      PROBE_PHONE_RADIO: ${{ matrix.api == 35 && github.event.before == '18891d1c72e7ba4e4e9fc8dbcaea3941a207c50f' }}
+      PROBE_PHONE_RADIO: ${{ matrix.api == 35 && (github.event.before == '18891d1c72e7ba4e4e9fc8dbcaea3941a207c50f' || (github.repository == 'PastaHimself/Kakalist' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'probe/home-cold-1c8951f')) }}
       CAPTURE_HOME_TRACE: ${{ matrix.api == 35 && github.event.before == 'f6e0c13a07a8b454ee3765c05d63289cbd77c8e7' }}
     needs: android-apks
     runs-on: ubuntu-24.04
@@ -336,10 +339,10 @@ jobs:
 
   isolated-home-apk:
     name: Verify isolated release-like Home on synthetic API35
-    if: github.event.before == '18891d1c72e7ba4e4e9fc8dbcaea3941a207c50f'
+    if: (github.event.before == '18891d1c72e7ba4e4e9fc8dbcaea3941a207c50f' || (github.repository == 'PastaHimself/Kakalist' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'probe/home-cold-1c8951f'))
     needs: android-emulator
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: ${{ github.head_ref == 'probe/home-cold-1c8951f' && 45 || 100 }}
     env:
       TARGET_API: '35'
     steps:
@@ -356,6 +359,12 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+          ref: ${{ env.HOME_LAUNCH_PROBE == 'true' && github.event.pull_request.head.sha || github.sha }}
+      - name: Require the test-only head already validated by android-apks
+        if: env.HOME_LAUNCH_PROBE == 'true'
+        env:
+          HEAD_TO_VERIFY: ${{ github.event.pull_request.head.sha }}
+        run: test "$(git rev-parse HEAD)" = "$HEAD_TO_VERIFY"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
@@ -455,8 +464,15 @@ jobs:
           test -z "$(adb shell pm list packages | tr -d '\r' | grep -Ex 'package:com.metrolist.music(\.benchmark|\.debug)?' || true)"
           python3 -m unittest discover -s scripts/phone_perf -p test_scoped_crash.py
           adb install "$RUNNER_TEMP/isolated-home.apk"
-          timeout 160 python3 scripts/phone_perf/smoke.py
+          if [[ "${HOME_LAUNCH_PROBE:-}" == true ]]; then
+            # The pinned Material Home has no Spotlight rail. Validate its current masthead,
+            # synthetic chips and list rows; do not change the historical Spotlight gate.
+            timeout -k 5 240 python3 -B scripts/phone_perf/pinned.py
+          else
+            timeout 160 python3 scripts/phone_perf/smoke.py
+          fi
       - name: Retain verified disposable development APK for one day only
+        if: env.HOME_LAUNCH_PROBE != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: isolated-offline-home-api35
