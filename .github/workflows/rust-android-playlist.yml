@@ -17,18 +17,35 @@ on:
       - 'shared/src/jvmSharedMain/kotlin/com/metrolist/shared/playlistimport/**'
 permissions:
   contents: read
+env:
+  HOME_CHIP_AB: ${{ github.repository == 'PastaHimself/Kakalist' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'probe/home-chips-1c8951f' && github.base_ref == 'perf/home-cold-publication' }}
 concurrency:
   group: rust-android-playlist-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 jobs:
   android-apks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: ${{ github.head_ref == 'probe/home-chips-1c8951f' && 95 || 70 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           submodules: recursive
+          ref: ${{ env.HOME_CHIP_AB == 'true' && github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ env.HOME_CHIP_AB == 'true' && 10 || 1 }}
+      - name: Verify the isolated Home experiment before building
+        if: env.HOME_CHIP_AB == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$BASE" = 1c8951f7a4b3cfa93bf876ea5f16bf21b77486e2
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --exit-code "$BASE" HEAD -- . ':(exclude).github/workflows/rust-android-playlist.yml' \
+            ':(exclude)androidApp/src/androidTest/kotlin/com/metrolist/android/perf/HomeMenuPerfFixture.kt' \
+            ':(exclude)scripts/home_ab/chips.py' ':(exclude)scripts/home_ab/handset.patch' ':(exclude)scripts/test_home_chips_ab.py'
+          echo '882778497d5d2199272f88f627e2fc338bf3432b62bfcb287009628c824f2fb4  scripts/home_ab/handset.patch' | sha256sum -c -
+          python3 -B -m unittest discover -s scripts -p 'test_home_chips_ab.py'
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
@@ -50,6 +67,23 @@ jobs:
         run: |
           python3 rust/player/scripts/prefetch_foojay.py "$RUNNER_TEMP/kakalist-foojay" --with-develocity --with-kotlin-marker --with-android-marker
           echo "KAKALIST_FOOJAY_DIR=$RUNNER_TEMP/kakalist-foojay" >> "$GITHUB_ENV"
+      - name: Build baseline from PR 8 and apply exactly the reviewed handset change
+        if: env.HOME_CHIP_AB == 'true'
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain)"
+          ./gradlew --no-scan --max-workers=2 -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" :androidApp:assembleDebug \
+            -PkakalistRustPlaylistJni=true -PkakalistRustQueueJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          mapfile -t apks < <(find androidApp/build/outputs/apk/debug -name '*.apk')
+          test "${#apks[@]}" = 1
+          cp "${apks[0]}" "$RUNNER_TEMP/chips-base.apk"
+          test -z "$(git status --porcelain)"
+          git apply scripts/home_ab/handset.patch
+          s=shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/ChipShelf.kt
+          h=androidApp/src/main/kotlin/com/metrolist/android/ui/screens/HomeScreen.kt
+          test "$(git hash-object "$s")" = 69bad44a2e2454178298ebffc093a13832b409ad
+          test "$(git hash-object "$h")" = 683e51c111cfa09cb37e9952dc987ef68c8934b4
+          git diff --exit-code HEAD -- . ":(exclude)$s" ":(exclude)$h"
       - name: Build unsigned-for-release debug application and test APK
         run: |
           set -euo pipefail
@@ -62,6 +96,28 @@ jobs:
           for abi in ("arm64-v8a","x86_64"):
               assert "lib/"+abi+"/libkakalist_playlist_jni.so" in files,(abi,apks)
           PYAPK
+      - name: Require matching debug signers and distinct builds
+        if: env.HOME_CHIP_AB == 'true'
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find androidApp/build/outputs/apk/debug -name '*.apk')
+          mapfile -t tests < <(find androidApp/build/outputs/apk/androidTest -name '*.apk')
+          test "${#apks[@]}" = 1; test "${#tests[@]}" = 1
+          test "$(sha256sum "${apks[0]}" | cut -d' ' -f1)" != "$(sha256sum "$RUNNER_TEMP/chips-base.apk" | cut -d' ' -f1)"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          signature() { "$signer" verify --print-certs "$1" | grep 'certificate SHA-256 digest:'; }
+          reference=$(signature "$RUNNER_TEMP/chips-base.apk")
+          test -n "$reference"; test "$reference" = "$(signature "${apks[0]}")"
+          test "$reference" = "$(signature "${tests[0]}")"
+          sha256sum "$RUNNER_TEMP/chips-base.apk" "${apks[0]}" "${tests[0]}"
+      - name: Save baseline only for this comparison
+        if: env.HOME_CHIP_AB == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: home-chip-baseline
+          path: ${{ runner.temp }}/chips-base.apk
+          retention-days: 1
+          if-no-files-found: error
       - name: Preserve the exact tested APK pair for a fresh ephemeral runner
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -106,11 +162,12 @@ jobs:
       CAPTURE_HOME_TRACE: ${{ matrix.api == 35 && github.event.before == 'f6e0c13a07a8b454ee3765c05d63289cbd77c8e7' }}
     needs: android-apks
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.api == 35 && github.event.before == 'f47379253a17c156d67f2be0f1b290d9745ccf32' && 45 || 28 }}
+    timeout-minutes: ${{ matrix.api == 35 && (github.head_ref == 'probe/home-chips-1c8951f' || github.event.before == 'f47379253a17c156d67f2be0f1b290d9745ccf32') && 45 || 28 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          ref: ${{ env.HOME_CHIP_AB == 'true' && github.event.pull_request.head.sha || github.sha }}
           sparse-checkout: |
             rust/player/scripts
             scripts
@@ -120,6 +177,12 @@ jobs:
         with:
           name: rust-playlist-debug-apks
           path: apks
+      - name: Download signed eager baseline on the same API 35 runner
+        if: matrix.api == 35 && env.HOME_CHIP_AB == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: home-chip-baseline
+          path: chip-base
       - name: Fetch the single-file control for the same disposable AVD
         if: matrix.api == 35 && github.event.before == 'f47379253a17c156d67f2be0f1b290d9745ccf32'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -240,7 +303,10 @@ jobs:
             else
               echo "::warning::Library benchmark produced no verified sample. Functional checks have already passed; no performance result claimed."
             fi
-            if [[ -f matched-control/home-control.apk ]]; then
+            if [[ "${HOME_CHIP_AB:-}" == true ]]; then
+              test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
+              timeout -k 5 1800 python3 -B scripts/home_ab/chips.py chip-base/chips-base.apk "${app_apks[0]}" "${test_apks[0]}" "$RUNNER_TEMP/chip-ab"
+            elif [[ -f matched-control/home-control.apk ]]; then
               echo "One-device ABBA: same signed test APK, offline metadata, no artwork."
               test "$apk_hash" != "$(sha256sum matched-control/home-control.apk | cut -d' ' -f1)"
               if ! timeout -k 5 1200 bash scripts/home_ab/run.sh matched-control/home-control.apk "${app_apks[0]}" "${test_apks[0]}" "$build_label"; then
@@ -283,6 +349,14 @@ jobs:
           else
             bash "$RUNNER_TEMP/kakalist-installed-app.sh"
           fi
+      - name: Save synthetic A/B windows and startup traces for one day
+        if: matrix.api == 35 && env.HOME_CHIP_AB == 'true' && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: home-chip-timings
+          path: ${{ runner.temp }}/chip-ab
+          retention-days: 1
+          if-no-files-found: error
       - name: Preserve exact-head disposable reference radio proof only if available
         if: matrix.api == 35 && env.PROBE_PHONE_RADIO == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

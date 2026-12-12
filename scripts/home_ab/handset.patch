@@ -1,0 +1,101 @@
+diff --git a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/HomeScreen.kt b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/HomeScreen.kt
+index 540918d2bc6a861de7881309bc8645ac6192e94b..683e51c111cfa09cb37e9952dc987ef68c8934b4 100644
+--- a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/HomeScreen.kt
++++ b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/HomeScreen.kt
+@@ -85,6 +85,7 @@ import com.metrolist.shared.settings.LibraryFilterType
+ import com.metrolist.shared.ui.LocalIsTv
+ import com.metrolist.shared.ui.components.ChipShelf
+ import com.metrolist.shared.ui.components.HomeLoadingPlaceholder
++import com.metrolist.shared.ui.components.LazyHomeChipShelf
+ import com.metrolist.shared.ui.components.PopupVisibility
+ import com.metrolist.shared.ui.components.RefreshIndicator
+ import com.metrolist.shared.ui.icons.MetrolistIcons
+@@ -342,13 +343,23 @@ fun HomeScreen(
+
+                     else -> {
+                         item {
+-                            ChipShelf(
+-                                options = uiState.chips,
+-                                selectedOption = selectedChip,
+-                                onSelectionChange = viewModel.shared::toggleChip,
+-                                label = { it.title },
+-                                modifier = Modifier.padding(top = 1.dp),
+-                            )
++                            if (isTv) {
++                                ChipShelf(
++                                    options = uiState.chips,
++                                    selectedOption = selectedChip,
++                                    onSelectionChange = viewModel.shared::toggleChip,
++                                    label = { it.title },
++                                    modifier = Modifier.padding(top = 1.dp),
++                                )
++                            } else {
++                                LazyHomeChipShelf(
++                                    options = uiState.chips,
++                                    selectedOption = selectedChip,
++                                    onSelectionChange = viewModel.shared::toggleChip,
++                                    label = { it.title },
++                                    modifier = Modifier.padding(top = 1.dp),
++                                )
++                            }
+                         }
+                         if (isTv) item(key = "wrapped_card") {
+                             WrappedHomeCard(
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/ChipShelf.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/ChipShelf.kt
+index 1fdc7ad4331c20830057fea63e9b525b33c64f07..69bad44a2e2454178298ebffc093a13832b409ad 100644
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/ChipShelf.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/ChipShelf.kt
+@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyListState
++import androidx.compose.foundation.lazy.LazyRow
++import androidx.compose.foundation.lazy.rememberLazyListState
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.selection.selectableGroup
+ import androidx.compose.material3.ButtonDefaults
+@@ -37,6 +40,43 @@ import org.jetbrains.compose.resources.stringResource
+
+ private val ChipShelfHeight = 48.dp
+
++/** Android handset Home only; TV and shelves with pinned or custom slots keep ChipShelf. */
++@Composable
++fun <T> LazyHomeChipShelf(
++    options: List<T>,
++    selectedOption: T?,
++    onSelectionChange: (T?) -> Unit,
++    label: @Composable (T) -> String,
++    modifier: Modifier = Modifier,
++    state: LazyListState = rememberLazyListState(),
++) {
++    LazyRow(
++        modifier =
++            modifier
++                .fillMaxWidth()
++                .height(ChipShelfHeight)
++                .clipToBounds()
++                .focusGroup()
++                .selectableGroup()
++                .carouselScroll(state),
++        state = state,
++        contentPadding = PaddingValues(horizontal = 18.dp),
++        horizontalArrangement = Arrangement.spacedBy(8.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        // Positional identity matches the eager shelf even when labels or options repeat.
++        items(options.size) { index ->
++            val option = options[index]
++            val selected = selectedOption == option
++            ShelfChip(
++                text = label(option),
++                selected = selected,
++                onClick = { onSelectionChange(if (selected) null else option) },
++            )
++        }
++    }
++}
++
+ @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+ @Composable
+ fun <T> ChipShelf(
