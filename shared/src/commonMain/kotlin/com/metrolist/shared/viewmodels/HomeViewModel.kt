@@ -104,7 +104,7 @@ private const val HOME_LOG_TAG = "HomeViewModel"
 private const val HOME_SNAPSHOT_SECTIONS = 8
 private const val HOME_SNAPSHOT_ITEMS = 24
 
-private class HomeLibraryRevisionChangedException : Exception()
+internal class HomeLibraryRevisionChangedException : Exception()
 
 internal data class HomeUserPlaylistSnapshot(
     val revision: Long,
@@ -186,6 +186,8 @@ internal fun HomeViewModel.HomeUiState.primaryHomeContentLoaded(
 // being prepared. Keep the section scans and filtering off the UI dispatcher, then
 // publish only if those inputs are still current. Never retry a superseded request.
 internal suspend fun MutableStateFlow<HomeViewModel.HomeUiState>.publishPrimaryHome(
+    publicationMutex: Mutex,
+    libraryIsCurrent: () -> Boolean,
     publishOn: CoroutineDispatcher = Dispatchers.Main.immediate,
     isCurrent: () -> Boolean,
     prepare: (HomeViewModel.HomeUiState) -> HomeViewModel.HomeUiState,
@@ -202,18 +204,42 @@ internal suspend fun MutableStateFlow<HomeViewModel.HomeUiState>.publishPrimaryH
             }
         val published =
             withContext(publishOn) {
-                when {
-                    !isCurrent() -> false
-                    version != BlockedContent.version.value || filters != BlockedContent.snapshot() -> null
-                    !compareAndSet(base, visible) -> null
-                    else -> {
-                        retain(raw)
-                        true
+                // Serialize this short commit with library revision changes, not
+                // the worker's projection. A stale library must be fetched anew.
+                publicationMutex.withLock {
+                    when {
+                        !isCurrent() -> false
+                        !libraryIsCurrent() -> throw HomeLibraryRevisionChangedException()
+                        version != BlockedContent.version.value || filters != BlockedContent.snapshot() -> null
+                        !compareAndSet(base, visible) -> null
+                        else -> {
+                            retain(raw)
+                            true
+                        }
                     }
                 }
             }
         if (published != null) return published
     }
+}
+
+// A pin or metadata edit can land mid-encode. Coalesce one newer snapshot without
+// repeating the Room queries; under sustained churn yield to the normal collector.
+internal suspend fun StateFlow<HomeViewModel.HomeUiState>.persistLatestHomePage(
+    compatible: (HomeViewModel.HomeUiState) -> Boolean,
+    encode: (HomeViewModel.HomeUiState) -> String?,
+    store: (HomeViewModel.HomeUiState, String?) -> Unit,
+): Boolean {
+    repeat(2) {
+        val candidate = value
+        if (!compatible(candidate)) return false
+        val payload = withContext(Dispatchers.Default) { encode(candidate) }
+        if (value === candidate && compatible(candidate)) {
+            store(candidate, payload)
+            return true
+        }
+    }
+    return false
 }
 
 internal fun List<ArtistTiny>.withFallbackMetadata(fallback: List<ArtistTiny>): List<ArtistTiny> {
@@ -877,6 +903,8 @@ class HomeViewModel(
                         val chartSections = findSectionsByBrowseId(hydratedPrimarySections, "FEmusic_charts")
                         val published =
                             _uiState.publishPrimaryHome(
+                                publicationMutex = quickPicksRebuildMutex,
+                                libraryIsCurrent = { isCurrentHomeLibraryRevision(userPlaylistsSnapshot.revision, librarySnapshotRevision) },
                                 isCurrent = {
                                     generation == contentLoadGeneration &&
                                         sessionKey == GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()
@@ -1547,13 +1575,14 @@ class HomeViewModel(
             } else {
                 cacheAllContentState(updated)
             }
-            // The history collector runs on the UI scope. Prepare the payload
-            // off-thread and never overwrite a newer selection or metadata edit.
-            val payload = withContext(Dispatchers.Default) { encodeLastHomePage(updated) }
-            if (generation == contentLoadGeneration && _uiState.value === updated) {
-                storeLastHomePage(updated, payload)
-            }
-            true
+            _uiState.persistLatestHomePage(
+                compatible = { page ->
+                    generation == contentLoadGeneration && page.selectedChip == selectedChip &&
+                        page.canRebuildQuickPicks() && page.quickPicks == publishedQuickPicks
+                },
+                encode = ::encodeLastHomePage,
+                store = ::storeLastHomePage,
+            )
         }
 
     // The mode change applies to the cached All feed too; rebuild its picks so
