@@ -42,6 +42,27 @@ def symbols(frames, mapping):
     return out[:3]
 
 
+def security_sites(rows):
+    # Only emit fixed categories. Never print an exception message, package path, or arbitrary symbol.
+    sites = {
+        "internet-permission": r"(?i)\binternet\b",
+        "network-state": r"ACCESS_NETWORK_STATE",
+        "dns": r"java\.net\.Inet\w*Address|android\.net\.DnsResolver|android_getaddrinfo",
+        "socket": r"java\.net\.\w*Socket|libcore\.io\.\w+\.(?:socket|connect)|EPERM|EACCES",
+        "connectivity": r"android\.net\.(?:I?ConnectivityManager|Network\b)",
+        "job-scheduler": r"android\.app\.job\.|JobScheduler",
+        "activity-manager": r"android\.app\.(?:I?ActivityManager|ContextImpl)",
+        "component-enable": r"setComponentEnabledSetting",
+        "package-manager": r"android\.(?:content\.pm\.|app\.ApplicationPackageManager)",
+        "notifications": r"android\.app\.I?NotificationManager",
+        "foreground-service": r"FOREGROUND_SERVICE|startForeground",
+        "webview": r"android\.webkit\.",
+        "receiver": r"RECEIVER_(?:NOT_)?EXPORTED|registerReceiver",
+        "account": r"android\.accounts\.",
+    }
+    return [label for label,pattern in sites.items() if any(re.search(pattern,row) for row in rows)]
+
+
 def classify(raw,mapping):
     groups={}
     for line in raw.splitlines():
@@ -61,7 +82,11 @@ def classify(raw,mapping):
         if ex and ex[1] in ERRORS: categories.append(ex[1])
         frame=FRAME.match(row)
         if frame: frames.append(frame.groups())
-    return dict(main_fatal="confirmed",categories=categories[:6],mapped_frames=symbols(frames,mapping))
+    result=dict(main_fatal="confirmed",categories=categories[:6],mapped_frames=symbols(frames,mapping))
+    if "SecurityException" in categories:
+        sites=security_sites(events[0])
+        if sites: result["security_indicators"]=sites
+    return result
 
 
 def report(shell,uid):
