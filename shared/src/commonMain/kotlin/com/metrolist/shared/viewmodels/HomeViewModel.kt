@@ -65,6 +65,7 @@ import com.metrolist.shared.utils.withArtworkCacheRevision
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -180,6 +181,40 @@ internal fun HomeViewModel.HomeUiState.primaryHomeContentLoaded(
         continuation = null,
         requestedHomeContinuations = emptySet(),
     )
+
+// Home can receive pins, block edits and a different account while the first page is
+// being prepared. Keep the section scans and filtering off the UI dispatcher, then
+// publish only if those inputs are still current. Never retry a superseded request.
+internal suspend fun MutableStateFlow<HomeViewModel.HomeUiState>.publishPrimaryHome(
+    publishOn: CoroutineDispatcher = Dispatchers.Main.immediate,
+    isCurrent: () -> Boolean,
+    prepare: (HomeViewModel.HomeUiState) -> HomeViewModel.HomeUiState,
+    retain: (HomeViewModel.HomeUiState) -> Unit,
+): Boolean {
+    while (true) {
+        val base = value
+        val version = BlockedContent.version.value
+        val filters = BlockedContent.snapshot()
+        val (raw, visible) =
+            withContext(Dispatchers.Default) {
+                val page = prepare(base)
+                page to page.withoutBlockedContent()
+            }
+        val published =
+            withContext(publishOn) {
+                when {
+                    !isCurrent() -> false
+                    version != BlockedContent.version.value || filters != BlockedContent.snapshot() -> null
+                    !compareAndSet(base, visible) -> null
+                    else -> {
+                        retain(raw)
+                        true
+                    }
+                }
+            }
+        if (published != null) return published
+    }
+}
 
 internal fun List<ArtistTiny>.withFallbackMetadata(fallback: List<ArtistTiny>): List<ArtistTiny> {
     val fallbackArtists = fallback.associateBy { it.name }
@@ -402,9 +437,9 @@ class HomeViewModel(
                     lastKnownLocaleSignature = "${locale.hl}:${locale.gl}"
                     cachedAllContent = restored
                 }
-                // The snapshot may have been written with the other
-                // recommendations mode; rebuild picks for the current setting.
-                rebuildQuickPicks()
+                // The history/settings collector already emits once on startup. Let it
+                // rebuild for the current mode instead of doing a second pair of Room
+                // queries and a full cache encode before starting the pin observer.
                 scope.launch {
                     val restoredMetadata =
                         database
@@ -840,14 +875,13 @@ class HomeViewModel(
                         }
                         var userPlaylists = userPlaylistsSnapshot.playlists
                         val chartSections = findSectionsByBrowseId(hydratedPrimarySections, "FEmusic_charts")
-                        withContext(Dispatchers.Main.immediate) {
-                            if (generation != contentLoadGeneration ||
-                                sessionKey != GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()
-                            ) {
-                                return@withContext
-                            }
-                            _uiState.update { state ->
-                                val primaryState =
+                        val published =
+                            _uiState.publishPrimaryHome(
+                                isCurrent = {
+                                    generation == contentLoadGeneration &&
+                                        sessionKey == GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()
+                                },
+                                prepare = { state ->
                                     state
                                         .primaryHomeContentLoaded(
                                             sections = hydratedPrimarySections,
@@ -874,6 +908,8 @@ class HomeViewModel(
                                                     .flatMap { it.items.filterIsInstance<PlaylistItem>() },
                                             sections = uncategorizedHomeSections(hydratedPrimarySections),
                                         )
+                                },
+                            ) { primaryState ->
                                 primaryContentSnapshot = primaryState
                                 if (!isFiltered) {
                                     publishedPrimaryAllContent.value =
@@ -888,9 +924,8 @@ class HomeViewModel(
                                     cachedSelectedChipContent = chipPrimaryState
                                     publishedPrimaryChipContent.value = generation to chipPrimaryState
                                 }
-                                primaryState.withoutBlockedContent()
                             }
-                        }
+                        if (!published) return@supervisorScope
                         if (generation != contentLoadGeneration) return@supervisorScope
                         primaryContentPublished = true
                         Logger.d(
@@ -1512,7 +1547,12 @@ class HomeViewModel(
             } else {
                 cacheAllContentState(updated)
             }
-            saveLastHomePage(updated)
+            // The history collector runs on the UI scope. Prepare the payload
+            // off-thread and never overwrite a newer selection or metadata edit.
+            val payload = withContext(Dispatchers.Default) { encodeLastHomePage(updated) }
+            if (generation == contentLoadGeneration && _uiState.value === updated) {
+                storeLastHomePage(updated, payload)
+            }
             true
         }
 
@@ -2005,20 +2045,32 @@ class HomeViewModel(
     }
 
     private fun saveLastHomePage(state: HomeUiState) {
-        if (state.hasNoHomeContent() || state.sessionKey != GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()) return
+        storeLastHomePage(state, encodeLastHomePage(state))
+    }
+
+    private fun encodeLastHomePage(state: HomeUiState): String? {
+        if (state.hasNoHomeContent() || state.sessionKey != GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()) return null
+        return try {
+            homeCacheJson.encodeToString(
+                state.startupSnapshot().copy(
+                    contentLocaleSignature = currentContentLocaleSignature(),
+                    isLoading = false,
+                    isRefreshing = false,
+                    isRevalidating = false,
+                    isContentLoading = false,
+                    isLoadingMore = false,
+                    error = null,
+                ),
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun storeLastHomePage(state: HomeUiState, payload: String?) {
+        if (payload == null || state.sessionKey != GlobalYouTube.innerTube.sessionSnapshot().homeCacheSessionKey()) return
         try {
-            Settings.shared.lastHomePageJson =
-                homeCacheJson.encodeToString(
-                    state.startupSnapshot().copy(
-                        contentLocaleSignature = currentContentLocaleSignature(),
-                        isLoading = false,
-                        isRefreshing = false,
-                        isRevalidating = false,
-                        isContentLoading = false,
-                        isLoadingMore = false,
-                        error = null,
-                    ),
-                )
+            Settings.shared.lastHomePageJson = payload
         } catch (_: Exception) {
         }
     }
