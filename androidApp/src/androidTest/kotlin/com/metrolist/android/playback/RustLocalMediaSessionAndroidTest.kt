@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.metrolist.android.App
 import com.metrolist.android.BuildConfig
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.playlistimport.RustOfflineSessionNative
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -46,7 +47,9 @@ class RustLocalMediaSessionAndroidTest {
     }
 
     /** Perform actions through the real accessibility tree; never dispatch to the product click handler from the test. */
-    private fun clickAppLabel(label:String) {
+    private fun clickAppLabel(label: String) = awaitAppLabel(label, click = true)
+
+    private fun awaitAppLabel(label: String, click: Boolean = false) {
         val automation=inst.uiAutomation
         val pkg=inst.targetContext.packageName
         val end=SystemClock.elapsedRealtime()+20_000
@@ -59,17 +62,18 @@ class RustLocalMediaSessionAndroidTest {
         while(SystemClock.elapsedRealtime()<end){
             val root=automation.rootInActiveWindow
             var node=root?.let(::find)
-            while(node!=null){
+            if (!click && node?.isVisibleToUser == true) return
+            while(click && node!=null){
                 if(node.isEnabled&&node.isClickable&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return
                 node=node.parent
             }
             SystemClock.sleep(100)
         }
-        fail("No enabled app control: "+label)
+        fail(if (click) "No enabled app control: $label" else "No visible app label: $label")
     }
-    private fun tone(file: File) {
+    private fun tone(file: File, seconds: Int = 6) {
         val rate = 8000
-        val samples = rate * 6
+        val samples = rate * seconds
         val body = samples * 2
         val b = ByteBuffer.allocate(44 + body).order(ByteOrder.LITTLE_ENDIAN)
         fun text(s: String) {
@@ -90,6 +94,58 @@ class RustLocalMediaSessionAndroidTest {
         b.putInt(body)
         repeat(samples) { b.putShort((if (it % 40 < 20) 1200 else -1200).toShort()) }
         file.writeBytes(b.array())
+    }
+
+    /** Only the existing offline, emulator-only browse pass may call this. */
+    private fun verifySavedTogether(
+        svc: MusicService,
+        controller: MediaController,
+        source: String,
+        sibling: String,
+        expectedSong: String,
+    ) {
+        fun unchanged() = main {
+            !controller.isPlaying && svc.player.queueState.value.currentIndex == 1 &&
+                svc.player.currentSong.value?.playlistOccurrenceId == "native:$source:1"
+        }
+
+        // All three source rows are A. Only the first occurrence has a Related button.
+        main { controller.pause() }
+        until("paused source before browsing") { !controller.isPlaying && !svc.player.isPlaying.value }
+        assertTrue(unchanged())
+        clickAppLabel("New playlist")
+        clickAppLabel("Browse saved offline sets")
+        clickAppLabel("Set ${source.take(10)} · 3 tracks")
+        clickAppLabel("Related")
+        val label = "Set ${sibling.take(10)} · track 4 · together in 1 set"
+        awaitAppLabel(label)
+        assertTrue("Browsing must not replace the paused queue", unchanged())
+
+        // Simulate the synthetic target disappearing between display and selection.
+        val copy = requireNotNull(RustOfflineCopies.local(inst.targetContext, expectedSong))
+        val hidden = File(copy.parentFile, copy.name + ".held")
+        check(!hidden.exists() && copy.renameTo(hidden))
+        try {
+            clickAppLabel(label)
+            awaitAppLabel("A set changed or media is missing. Go back and try again.")
+            assertTrue("A stale pick must leave the old session intact", unchanged())
+        } finally {
+            check(hidden.renameTo(copy))
+        }
+
+        clickAppLabel("Back to tracks")
+        clickAppLabel("Related")
+        clickAppLabel(label)
+        until("saved sibling's fourth occurrence plays its nine-second PCM file") {
+            val queue = svc.player.queueState.value
+            val song = svc.player.currentSong.value
+            queue.currentIndex == 3 && queue.entries.map { it.song.playlistOccurrenceId } ==
+                List(4) { "native:$sibling:$it" } &&
+                song?.playlistOccurrenceId == "native:$sibling:3" && song.id == expectedSong &&
+                controller.playbackState == Player.STATE_READY && controller.duration in 8900L..9100L &&
+                controller.isPlaying && controller.currentPosition > 300
+        }
+        println("RUST_OFFLINE_MEDIA3_SAVED_TOGETHER_OK")
     }
 
     @Test
@@ -162,12 +218,28 @@ class RustLocalMediaSessionAndroidTest {
                 val root=RustOfflineCopies.root(context)
                 val prior=requireNotNull(com.metrolist.shared.playlistimport.RustOfflineSessionNative.saved(root)).cards.single()
                 assertEquals(3,prior.count);assertFalse(main{c.isPlaying})
-                val origin=File(context.cacheDir,"images").apply{mkdirs()}.resolve("another-private-fixture.wav")
-                try{
-                    tone(origin);val uri=androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".fileprovider",origin)
-                    val manifest=RustOfflineCopies.import(context,listOf(uri,uri))
-                    requireNotNull(com.metrolist.shared.playlistimport.RustOfflineSessionNative.open(root,manifest,0)).close()
-                }finally{origin.delete()}
+                val images = File(context.cacheDir, "images").apply { mkdirs() }
+                val origin = File.createTempFile("shared-tone-", ".wav", images)
+                val target = File.createTempFile("related-tone-", ".wav", images)
+                val sibling: String
+                val expectedSong: String
+                try {
+                    tone(origin)
+                    tone(target, seconds = 9)
+                    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(target.readBytes())
+                    expectedSong = RustOfflineCopies.PREFIX + digest.joinToString("") {
+                        "%02x".format(java.util.Locale.ROOT, it)
+                    }
+                    fun uri(file: File) = androidx.core.content.FileProvider.getUriForFile(
+                        context, context.packageName + ".fileprovider", file
+                    )
+                    val a = uri(origin)
+                    val manifest = RustOfflineCopies.import(context, listOf(a, a, a, uri(target)))
+                    sibling = requireNotNull(RustOfflineSessionNative.open(root, manifest, 0)).use { it.snapshot }
+                } finally {
+                    origin.delete()
+                    target.delete()
+                }
                 assertEquals(2,requireNotNull(com.metrolist.shared.playlistimport.RustOfflineSessionNative.saved(root)).cards.size)
                 clickAppLabel("New playlist");clickAppLabel("Browse saved offline sets");clickAppLabel("Set "+prior.id.take(10)+" · 3 tracks")
                 assertFalse(main{c.isPlaying});clickAppLabel("Track 2 · same audio as track 1")
@@ -177,6 +249,7 @@ class RustLocalMediaSessionAndroidTest {
                 main{svc.rustOffline.launchSaved("f".repeat(64),0){ok->wrong=ok;refused.countDown()}}
                 assertTrue(refused.await(5,TimeUnit.SECONDS));assertFalse(wrong)
                 until("failed selection preserved actual playback"){svc.player.queueState.value.currentIndex==1 && c.isPlaying && c.currentPosition>550}
+                verifySavedTogether(svc, c, prior.id, sibling, expectedSong)
                 main{svc.rustOffline.close();c.stop()};until("Media3 stops"){!c.isPlaying}
                 println("RUST_OFFLINE_MEDIA3_BROWSE_OK");return
             }
