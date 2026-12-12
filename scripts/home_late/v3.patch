@@ -1,0 +1,1047 @@
+diff --git a/androidApp/build.gradle.kts b/androidApp/build.gradle.kts
+index 4c62d36e28b0561eed01b2d3f7e336db3a87621e..c148d704c201ebb1089fd89b93a662a1070db7aa 100644
+--- a/androidApp/build.gradle.kts
++++ b/androidApp/build.gradle.kts
+@@ -357,0 +358,8 @@ android {
++        // A diagnostic debug build requires -PkakalistHomeTiming=true. Izzy reuses
++        // src/debug/kotlin, so never put the actual recorder or UI in that tree.
++        val timing = providers.gradleProperty("kakalistHomeTiming").orNull == "true"
++        for (variant in listOf("debug", "release", "benchmark", "izzy")) {
++            getByName(variant).kotlin.directories +=
++                if (timing && variant == "debug") "src/homeTiming/kotlin" else "src/withoutHomeTiming/kotlin"
++        }
++        if (timing) getByName("testDebug").kotlin.directories += "src/homeTimingTest/kotlin"
+diff --git a/androidApp/src/homeTiming/kotlin/com/metrolist/android/perf/HomeSample.kt b/androidApp/src/homeTiming/kotlin/com/metrolist/android/perf/HomeSample.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a0ea8257b849b7554e1632098789afcc61e62cd
+--- /dev/null
++++ b/androidApp/src/homeTiming/kotlin/com/metrolist/android/perf/HomeSample.kt
+@@ -0,0 +1,123 @@
++package com.metrolist.android.perf
++
++/** Main-thread launch state, frozen before publication to the frame handler. */
++internal class HomeLaunch {
++    var splash = -1L
++    var home = -1L
++    var initiallyLoading = false
++    var initiallyRestoring = false
++    var initiallyError = false
++    var initialContent = false
++    var populated = -1L
++        private set
++    var until = CAP
++        private set
++
++    fun visible(ns: Long): Boolean {
++        if (populated >= 0 || home < 0 || ns !in home until CAP) return false
++        populated = ns
++        until = minOf(CAP, ns + 2000 * MS)
++        return true
++    }
++}
++
++/** Fixed 4096-frame buffer. Only the frame handler writes or reads these arrays. */
++internal class HomeSample(private val capacity: Int = 4096) {
++    private val times = LongArray(capacity)
++    private val total = LongArray(capacity)
++    private val budget = LongArray(capacity)
++    private val input = LongArray(capacity)
++    private val animation = LongArray(capacity)
++    private val delay = LongArray(capacity)
++    private val layout = LongArray(capacity)
++    private val draw = LongArray(capacity)
++    private val gpu = LongArray(capacity)
++    private var count = 0
++    private var drops = 0
++    private var overflow = 0
++    private var invalid = 0
++    private val isFirst = BooleanArray(capacity)
++
++    fun record(ns: Long, first: Boolean, duration: Long, deadline: Long, late: Long, measure: Long,
++               drawing: Long, gpuTime: Long, dropped: Int, inputNs: Long = -1, animationNs: Long = -1) {
++        drops += dropped.coerceAtLeast(0)
++        if (ns < 0 || duration < 0) { invalid++; return }
++        if (ns >= CAP) return
++        if (count == capacity) { overflow++; return }
++        val i = count++
++        isFirst[i] = first
++        times[i] = ns
++        total[i] = duration
++        budget[i] = deadline
++        input[i] = inputNs
++        animation[i] = animationNs
++        delay[i] = late
++        layout[i] = measure
++        draw[i] = drawing
++        gpu[i] = gpuTime
++    }
++
++    fun summary(s: HomeLaunch, api: Int, hz: Int, restored: Boolean, spans: HomeSpans): String {
++        fun ms(ns: Long): String = if (ns < 0L) "na" else (ns / MS).toString()
++        val frames = (0 until count).filter { times[it] < s.until }
++        val regular = frames.filterNot { isFirst[it] }
++        val estimate = if (hz in 1..1000) 1000 * MS / hz else -1
++        var known = 0
++        var over = 0
++        for (i in regular) {
++            val limit = if (api >= 31) budget[i] else estimate
++            if (limit > 0) {
++                known++
++                if (total[i] > limit) over++
++            }
++        }
++        val shelf = s.populated
++        val aligned = shelf >= 0 && api >= 26
++        val after = if (aligned) regular.count { times[it] >= shelf } else -1
++        val straddlers = if (aligned) frames.count { times[it] < shelf && shelf - times[it] < total[it] } else -1
++        val paint = spans.paintAtOrAfter(shelf)
++        val partial = after <= 0 || paint <= 0 || s.splash < 0 || s.populated < 0 || regular.isEmpty() ||
++            known < regular.size || drops > 0 || invalid > 0 || overflow > 0
++        val peak = regular.maxByOrNull { total[it] }
++        val late = regular.filter { delay[it] >= 0 }.maxByOrNull { delay[it] }
++        val crossing = if (shelf < 0 || api < 26) null else frames.filter { i ->
++            times[i] <= shelf && shelf - times[i] < total[i]
++        }.maxByOrNull { total[it] }
++        val near = if (shelf < 0 || api < 26) null else frames.minByOrNull {
++            maxOf(times[it] - shelf, shelf - times[it] - total[it], 0L)
++        }
++
++        return buildString {
++            appendLine("Kakalist #8 probe v3, API $api, ${hz}Hz, ms, savedActivity=$restored")
++            appendLine("splash=${ms(s.splash)} home=${ms(s.home)} shelf=${ms(shelf)} end=${ms(s.until)}")
++            appendLine("initial loading/restoring/error/content=${s.initiallyLoading}/${s.initiallyRestoring}/${s.initiallyError}/${s.initialContent}")
++            append("nonFirst n=${regular.size} over=${if (known > 0) "$over/$known" else "na"}")
++            if (api < 31) append(" estimated budget")
++            if (api < 26) append(" callback time; no frame alignment")
++            appendLine()
++            fun observed(count: Int) = if (count < 0) "na" else count.toString()
++            appendLine("postShelf=${observed(after)} crossShelf=${observed(straddlers)} paintAtOrAfter=${observed(paint)}")
++            appendLine("frame@start total/delay/input/anim/layout/draw/gpu")
++            val listed = mutableMapOf<Int, String>()
++            fun detail(label: String, i: Int?) {
++                if (i == null) { appendLine("$label=na"); return }
++                if (i in listed) { appendLine("$label=same as ${listed[i]}"); return }
++                listed[i] = label
++                appendLine("$label@${ms(times[i])} ${ms(total[i])}/${ms(delay[i])}/${ms(input[i])}/${ms(animation[i])}/" +
++                    "${ms(layout[i])}/${ms(draw[i])}/${ms(gpu[i])}")
++                if (api >= 26) {
++                    appendLine("delayOverlap=${spans.overlap(times[i], delay[i])}")
++                    appendLine("wholeOverlap=${spans.overlap(times[i], total[i])}")
++                }
++            }
++            detail("firstDraw", frames.firstOrNull { isFirst[it] })
++            detail("peak", peak)
++            detail("late", late)
++            if (crossing != null) detail("atShelf", crossing) else detail("nearestNotCrossing", near)
++            appendLine(spans.summary())
++            append("lostCallbacks=$drops invalid=$invalid overflow=$overflow")
++            if (partial) append(" partial")
++            append(" · overlap only, off-CPU cause unknown")
++        }
++    }
++}
+diff --git a/androidApp/src/homeTiming/kotlin/com/metrolist/android/perf/HomeSpans.kt b/androidApp/src/homeTiming/kotlin/com/metrolist/android/perf/HomeSpans.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b7ca52966feb62fa106af8bcab49c195c5b237f9
+--- /dev/null
++++ b/androidApp/src/homeTiming/kotlin/com/metrolist/android/perf/HomeSpans.kt
+@@ -0,0 +1,130 @@
++package com.metrolist.android.perf
++
++internal const val MS = 1_000_000L
++internal const val CAP = 20_000 * MS
++
++/** Synchronous, strictly nested main-thread scopes. No per-event allocations. */
++internal class HomeSpans(private val capacity: Int = 64) {
++    companion object {
++        const val PLACEMENT = 11
++        const val DRAW = 12
++        private val labels = arrayOf("restore", "hydrate", "pins", "primary", "shelf", "miss",
++            "root", "chip", "image", "primarySet", "cacheSet", "place", "paint")
++    }
++
++    private val stage = IntArray(32)
++    private val starts = LongArray(32)
++    private val cpu = LongArray(32)
++    private var depth = 0
++    private var missed = 0
++    private var truncated = 0
++    private var from = -1L
++    private var bound = CAP
++    private var frozen = false
++
++    // Each tag owns a ring and separate all-time peak. Draw churn cannot evict cache data.
++    private val start = LongArray(capacity * labels.size)
++    private val stop = LongArray(start.size) { -1 }
++    private val count = IntArray(labels.size)
++    private val first = LongArray(labels.size) { -1 }
++    private val hot = LongArray(labels.size) { -1 }
++    private val hotStart = LongArray(labels.size)
++    private val running = LongArray(labels.size)
++    private val discardedThrough = LongArray(labels.size) { -1 }
++
++    init { require(capacity > 0) }
++
++    fun open(ns: Long) {
++        if (from < 0 && !frozen && ns in 0 until CAP) from = ns
++    }
++
++    fun limit(ns: Long) {
++        if (!frozen) bound = minOf(bound, ns)
++    }
++
++    fun begin(tag: Int, ns: Long, cpuNs: Long): Int {
++        if (frozen || from < 0 || ns !in from until bound || tag !in labels.indices) return -1
++        if (depth == stage.size) { missed++; return -1 }
++        stage[depth] = tag
++        starts[depth] = ns
++        cpu[depth] = cpuNs
++        return depth++
++    }
++
++    fun finish(token: Int, ns: Long, cpuNs: Long) {
++        if (frozen) return
++        if (token < 0 || token != depth - 1) { missed++; return }
++        depth--
++        val tag = stage[token]
++        val a = starts[token]
++        val b = minOf(ns, bound)
++        if (b < a) { missed++; return }
++        if (ns > bound) truncated++
++        val i = tag * capacity + count[tag]++ % capacity
++        discardedThrough[tag] = maxOf(discardedThrough[tag], stop[i])
++        start[i] = a
++        stop[i] = b
++        if (first[tag] < 0 || a < first[tag]) first[tag] = a
++        if (b - a > hot[tag]) {
++            hotStart[tag] = a
++            hot[tag] = b - a
++            running[tag] = if (cpu[token] < 0 || cpuNs < cpu[token] || ns > bound) -1 else cpuNs - cpu[token]
++        }
++    }
++
++    fun freeze(end: Long) {
++        if (frozen) return
++        limit(end)
++        frozen = true
++        missed += depth
++    }
++
++    private fun ms(ns: Long) = if (ns < 0) "na" else (ns / MS).toString()
++
++    // A lower bound if draw slots rolled over. A later draw alone does not establish
++    // that the shelf appeared on screen; the synthetic runtime test must check it.
++    fun paintAtOrAfter(shelf: Long): Int {
++        if (!frozen || shelf < 0 || from < 0 || shelf >= bound) return -1
++        return (DRAW * capacity until (DRAW + 1) * capacity).count { stop[it] >= shelf }
++    }
++
++    fun summary(): String = buildString {
++        if (from < 0 || !frozen) { append("spans=na"); return@buildString }
++        append("spans@").append(ms(from)).append("+").append(ms(bound - from))
++        append(" firstAt:n/peakWall/cpuSameSpan@peakAt (nested):")
++        for (tag in labels.indices) {
++            if (count[tag] == 0) continue
++            append(" ${labels[tag]}=${ms(first[tag])}:${count[tag]}/${ms(hot[tag])}/${ms(running[tag])}@${ms(hotStart[tag])}")
++            if (count[tag] > capacity) append("(-${count[tag] - capacity})")
++        }
++        append(" cut=$truncated lost=$missed")
++    }
++
++    // Only summary code on the frame handler sorts. Retained intersections are a lower
++    // bound if earlier events were overwritten. CPU is never extrapolated onto overlaps.
++    fun overlap(frame: Long, duration: Long): String {
++        if (!frozen || frame < 0 || from < 0 || duration < 0) return "na"
++        val lo = maxOf(frame, from)
++        val hi = minOf(frame + duration, bound)
++        if (hi <= lo) return if (duration == 0L) "0" else "outsideScope"
++        var cursor = lo
++        var covered = 0L
++        val perTag = LongArray(labels.size)
++        val tagCursor = LongArray(labels.size) { lo }
++        val partial = missed > 0 || discardedThrough.any { it > lo }
++        for (i in start.indices.filter { stop[it] > lo && start[it] < hi }.sortedBy { start[it] }) {
++            val a = maxOf(start[i], lo)
++            val b = minOf(stop[i], hi)
++            covered += (b - maxOf(a, cursor)).coerceAtLeast(0)
++            cursor = maxOf(cursor, b)
++            val tag = i / capacity
++            perTag[tag] += (b - maxOf(a, tagCursor[tag])).coerceAtLeast(0)
++            tagCursor[tag] = maxOf(tagCursor[tag], b)
++        }
++        return buildString {
++            append("${ms(covered)} ${if (partial) "unknown" else "unattributed"}=${ms(hi - lo - covered)} outside=${ms(duration - (hi - lo))}")
++            for (tag in labels.indices) if (perTag[tag] > 0) append(" ${labels[tag]}:${ms(perTag[tag])}")
++            if (partial) append(" partial")
++        }
++    }
++}
+diff --git a/androidApp/src/homeTiming/kotlin/com/metrolist/android/perf/HomeTiming.kt b/androidApp/src/homeTiming/kotlin/com/metrolist/android/perf/HomeTiming.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d4d5e12cdfbb7959bbe2c423d2801d1e626f7d6
+--- /dev/null
++++ b/androidApp/src/homeTiming/kotlin/com/metrolist/android/perf/HomeTiming.kt
+@@ -0,0 +1,229 @@
++package com.metrolist.android.perf
++
++import android.content.ClipData
++import android.content.ClipboardManager
++import android.os.Debug
++import android.os.Build
++import android.os.Handler
++import android.os.HandlerThread
++import android.os.Looper
++import android.os.SystemClock
++import android.view.FrameMetrics
++import android.view.Window
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.LocalActivity
++import androidx.compose.ui.draw.drawWithContent
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.layout.layout
++import com.metrolist.shared.perf.HomePhase
++import com.metrolist.shared.perf.HomeObserver
++import com.metrolist.shared.perf.homeObserver
++import com.metrolist.shared.perf.measureHome
++import androidx.compose.foundation.lazy.LazyListState
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.runtime.snapshotFlow
++import androidx.lifecycle.DefaultLifecycleObserver
++import androidx.lifecycle.LifecycleOwner
++import com.metrolist.android.BuildConfig
++import com.metrolist.shared.ui.screens.HomeShelfStyle
++import kotlinx.coroutines.flow.first
++import androidx.compose.runtime.rememberUpdatedState
++
++/** Explicit opt-in diagnostic binary. No files, account data, upload, logs, or playback hooks. */
++internal object HomeTiming {
++    const val enabled = true
++    private var current: Capture? = null
++    private var used = false
++
++    fun start(activity: ComponentActivity, activityStartMs: Long, restored: Boolean) {
++        if (!BuildConfig.DEBUG || used) return
++        used = true
++        val origin = System.nanoTime() - (SystemClock.elapsedRealtime() - activityStartMs) * 1_000_000L
++        current = Capture(activity, origin, restored).also { it.install() }
++    }
++
++    fun splash(activity: ComponentActivity) {
++        current?.takeIf { it.activity === activity && !it.done }?.let { it.window.splash = it.now() }
++    }
++
++    fun measure(modifier: Modifier, tag: Int): Modifier {
++        val measured = modifier.layout { measurable, constraints ->
++            val child = measureHome(tag) { measurable.measure(constraints) }
++            layout(child.width, child.height) {
++                if (tag == HomePhase.ROOT) measureHome(HomeSpans.PLACEMENT) { child.place(0, 0) }
++                else child.place(0, 0)
++            }
++        }
++        return if (tag == HomePhase.ROOT) measured.drawWithContent {
++            measureHome(HomeSpans.DRAW) { drawContent() }
++        } else measured
++    }
++
++    @Composable
++    fun Observe(state: LazyListState, loading: Boolean, restoring: Boolean, error: Boolean, content: Boolean) {
++        val owner = LocalActivity.current ?: return
++        val capture = remember(owner) { current?.takeIf { it.activity === owner } } ?: return
++        DisposableEffect(capture) { onDispose { capture.cancel() } }
++        if (!capture.done) {
++            val placeholder by rememberUpdatedState(loading)
++            LaunchedEffect(capture, state) {
++                val window = capture.window
++                if (window.home < 0) {
++                    window.home = capture.now()
++                    window.initiallyLoading = loading
++                    window.initiallyRestoring = restoring
++                    window.initiallyError = error
++                    window.initialContent = content
++                }
++                // Visible content, not a header, prefetch slot or the loading skeleton.
++                snapshotFlow {
++                    val layout = state.layoutInfo
++                    !placeholder && layout.visibleItemsInfo.any {
++                        it.contentType is HomeShelfStyle && it.size > 0 &&
++                            it.offset < layout.viewportEndOffset && it.offset + it.size > layout.viewportStartOffset
++                    }
++                }.first { it }
++                capture.visible()
++            }
++        }
++        capture.result?.let { text ->
++            AlertDialog(
++                onDismissRequest = { capture.cancel() },
++                title = { Text("Home timings · local only") },
++                text = { Text(text, modifier = Modifier.verticalScroll(rememberScrollState())) },
++                confirmButton = {
++                    TextButton(onClick = {
++                        owner.getSystemService(ClipboardManager::class.java)
++                            ?.setPrimaryClip(ClipData.newPlainText("Home timings", text))
++                        capture.cancel()
++                    }) { Text("Copy timings") }
++                },
++                dismissButton = { TextButton(onClick = { capture.cancel() }) { Text("Close") } },
++            )
++        }
++    }
++
++    private class Capture(val activity: ComponentActivity, private val origin: Long, private val restored: Boolean) :
++        DefaultLifecycleObserver, HomeObserver {
++        val window = HomeLaunch()
++        var done by mutableStateOf(false)
++            private set
++        var result by mutableStateOf<String?>(null)
++            private set
++        private val main = Handler(Looper.getMainLooper())
++        private val thread = HandlerThread("HomeTiming")
++        private val sample = HomeSample()
++        private val spans = HomeSpans()
++        fun visible() {
++            if (done || stopped || !window.visible(now())) return
++            spans.limit(window.until)
++            schedule()
++        }
++
++        private fun schedule() {
++            main.removeCallbacks(finish)
++            main.postDelayed(finish, ((window.until - now()).coerceAtLeast(0L) + MS - 1) / MS)
++        }
++
++        // Instrument synchronous calls only. Ignore loaders and updates on worker threads.
++        override fun begin(phase: Int): Int =
++            if (Looper.myLooper() === Looper.getMainLooper()) spans.begin(phase, now(), Debug.threadCpuTimeNanos()) else -1
++
++        override fun finish(token: Int) = spans.finish(token, now(), Debug.threadCpuTimeNanos())
++
++        private val sdk = Build.VERSION.SDK_INT
++        private var stopped = false
++        private var registered = false
++        private val drain = Runnable { complete() }
++        private val finish = Runnable {
++            // Keep a short drain for late metrics but ignore frames starting after the cap.
++            if (homeObserver === this) homeObserver = null
++            main.postDelayed(drain, 250)
++        }
++        private val listener = Window.OnFrameMetricsAvailableListener { _, frame, dropped ->
++            // The framework reuses FrameMetrics: read primitive fields here; never retain it.
++            val intended = if (sdk >= 26) frame.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) else -1
++            sample.record(
++                if (intended > 0) (intended - origin).coerceAtLeast(0) else if (sdk < 26) now() else -1,
++                frame.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L,
++                frame.getMetric(FrameMetrics.TOTAL_DURATION),
++                if (sdk >= 31) frame.getMetric(FrameMetrics.DEADLINE) else -1,
++                frame.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION),
++                frame.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
++                frame.getMetric(FrameMetrics.DRAW_DURATION),
++                if (sdk >= 31) frame.getMetric(FrameMetrics.GPU_DURATION) else -1,
++                dropped,
++                frame.getMetric(FrameMetrics.INPUT_HANDLING_DURATION),
++                frame.getMetric(FrameMetrics.ANIMATION_DURATION),
++            )
++        }
++
++        fun now() = System.nanoTime() - origin
++
++        fun install() {
++            activity.lifecycle.addObserver(this)
++            try {
++                thread.start()
++                activity.window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper))
++                registered = true
++                spans.open(now())
++                homeObserver = this
++                schedule()
++            } catch (_: RuntimeException) {
++                done = true
++                if (thread.isAlive) thread.quitSafely()
++                result = "Frame metrics unavailable"
++            }
++        }
++
++        private fun detach() {
++            main.removeCallbacks(finish)
++            main.removeCallbacks(drain)
++            if (homeObserver === this) homeObserver = null
++            if (registered) {
++                registered = false
++                try { activity.window.removeOnFrameMetricsAvailableListener(listener) }
++                catch (_: IllegalArgumentException) { /* detached window */ }
++            }
++        }
++
++        @Suppress("DEPRECATION")
++        private fun complete() {
++            if (done || stopped) return
++            val hz = activity.window.decorView.display?.refreshRate?.plus(0.5f)?.toInt() ?: 0
++            done = true
++            detach()
++            spans.freeze(window.until)
++            Handler(thread.looper).post {
++                val text = sample.summary(window, sdk, hz, restored, spans)
++                main.post { if (!stopped) result = text }
++            }
++            if (thread.isAlive) thread.quitSafely()
++        }
++
++        override fun onStop(owner: LifecycleOwner) = cancel()
++        override fun onDestroy(owner: LifecycleOwner) = cancel()
++
++        fun cancel() {
++            if (stopped) return
++            stopped = true
++            done = true
++            result = null
++            detach()
++            if (thread.isAlive) thread.quitSafely()
++            activity.lifecycle.removeObserver(this)
++            if (current === this) current = null
++        }
++    }
++}
+diff --git a/androidApp/src/homeTimingTest/kotlin/com/metrolist/android/perf/HomeSampleTest.kt b/androidApp/src/homeTimingTest/kotlin/com/metrolist/android/perf/HomeSampleTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..99a8454c3cfd62335648b7fde42880f5aa95f962
+--- /dev/null
++++ b/androidApp/src/homeTimingTest/kotlin/com/metrolist/android/perf/HomeSampleTest.kt
+@@ -0,0 +1,178 @@
++package com.metrolist.android.perf
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class HomeSampleTest {
++    private fun ms(n: Int) = n * MS
++    private fun HomeSample.frame(at: Int, duration: Int, deadline: Int = 16, dropped: Int = 0, first: Boolean = false) =
++        record(ms(at), first, ms(duration), ms(deadline), ms(3), ms(4), ms(5), -1, dropped)
++    private fun launch(shelf: Int = 5697) = HomeLaunch().apply {
++        splash = ms(429)
++        home = ms(200)
++        initiallyLoading = true
++        assertTrue(visible(ms(shelf)))
++    }
++    private fun HomeSpans.scope(tag: Int, at: Int, end: Int, cpu: Int = 1) {
++        val token = begin(tag, ms(at), 0)
++        assertTrue(token >= 0)
++        finish(token, ms(end), ms(cpu))
++    }
++    private fun report(api: Int = 37, state: HomeLaunch = launch(), spans: HomeSpans = HomeSpans(),
++                       data: HomeSample.() -> Unit): String {
++        spans.open(ms(50))
++        spans.freeze(state.until)
++        return HomeSample().apply(data).summary(state, api, 60, false, spans)
++    }
++
++    @Test fun delayedShelfStallIsInsideScopeWithoutSwipes() {
++        val spans = HomeSpans().apply {
++            open(ms(50))
++            scope(10, 5330, 5330, 0)
++            scope(6, 5400, 5620, 160)
++            scope(12, 5850, 6000, 83)
++        }
++        val text = report(spans = spans) {
++            frame(50, 456, first = true)
++            record(ms(5326), false, ms(700), ms(16), ms(465), 0, ms(173), 0, 0, 0, ms(48))
++            frame(7696, 9)
++            frame(7697, 900)
++        }
++        assertTrue(text.contains("shelf=5697 end=7697"))
++        assertTrue(text.contains("nonFirst n=2 over=1/2"))
++        assertTrue(text.contains("postShelf=1 crossShelf=1 paintAtOrAfter=1"))
++        assertTrue(text.contains("peak@5326 700/465/0/48/0/173/0"))
++        assertTrue(text.contains("atShelf=same as peak"))
++        assertTrue(text.contains("delayOverlap=220 unattributed=245 outside=0 root:220"))
++        assertTrue(text.contains("wholeOverlap=370 unattributed=330 outside=0 root:220 paint:150"))
++        assertTrue(text.contains("cacheSet=5330:1/0/0@5330"))
++        assertFalse(text.contains("partial"))
++    }
++
++    @Test fun neitherEarlyFramesNorAnIsolatedDrawValidateLateCoverage() {
++        val noFrame = report(spans = HomeSpans().apply {
++            open(ms(40))
++            scope(HomeSpans.DRAW, 5690, 5720)
++        }) { frame(5400, 20) }
++        assertTrue(noFrame.contains("postShelf=0 crossShelf=0 paintAtOrAfter=1"))
++        assertTrue(noFrame.contains("partial"))
++        val noPaint = report { frame(5750, 10) }
++        assertTrue(noPaint.contains("postShelf=1 crossShelf=0 paintAtOrAfter=0"))
++        assertTrue(noPaint.contains("partial"))
++        val noAlignment = report(api = 24) { frame(5760, 4) }
++        assertTrue(noAlignment.contains("postShelf=na crossShelf=na"))
++        assertTrue(noAlignment.contains("partial"))
++    }
++
++    @Test fun rejectsEarlyDuplicateAndLateSignals() {
++        val s = HomeLaunch()
++        assertFalse(s.visible(ms(20)))
++        s.home = ms(30)
++        assertFalse(s.visible(ms(29)))
++        assertFalse(s.visible(CAP))
++        assertTrue(s.visible(ms(19500)))
++        assertEquals(CAP, s.until)
++        assertFalse(s.visible(ms(19600)))
++        assertEquals(ms(19500), s.populated)
++    }
++
++    @Test fun noShelfIsTimeoutNotAValidObservation() {
++        val text = report(state = HomeLaunch()) { frame(300, 10) }
++        assertTrue(text.contains("shelf=na end=20000"))
++        assertTrue(text.contains("nearestNotCrossing=na"))
++        assertTrue(text.contains("partial"))
++    }
++
++    @Test fun noisyTagsCannotEvictOthersOrHideTheirOwnPeak() {
++        val spans = HomeSpans(2)
++        spans.open(ms(100))
++        spans.scope(0, 110, 150, 18)
++        spans.scope(6, 160, 280, 77)
++        repeat(400) { spans.scope(6, 400 + it * 5, 401 + it * 5) }
++        spans.scope(9, 5500, 5501)
++        spans.freeze(ms(7000))
++        val r = spans.summary()
++        assertTrue(r.contains("restore=110:1/40/18@110"))
++        assertTrue(r.contains("root=160:401/120/77@160(-399)"))
++        assertTrue(r.contains("primarySet=5500:1/1/1@5500"))
++        assertTrue(spans.overlap(ms(120), ms(200)).contains("unknown=170 outside=0 restore:30 partial"))
++        assertEquals("1 unattributed=29 outside=0 primarySet:1", spans.overlap(ms(5490), ms(30)))
++    }
++
++    @Test fun nestedAndOverlappingTagsAreNotSummed() {
++        val spans = HomeSpans()
++        spans.open(ms(100))
++        val root = spans.begin(6, ms(110), ms(15))
++        val shelf = spans.begin(4, ms(120), ms(20))
++        spans.scope(5, 121, 145)
++        spans.finish(shelf, ms(160), ms(33))
++        spans.finish(root, ms(170), ms(45))
++        spans.scope(8, 180, 205, 5)
++        spans.freeze(ms(2120))
++        assertEquals("80 unattributed=20 outside=10 shelf:40 miss:24 root:60 image:20", spans.overlap(ms(90), ms(110)))
++        assertEquals("outsideScope", spans.overlap(ms(2200), ms(300)))
++        assertEquals("na", spans.overlap(ms(120), -1))
++        assertTrue(spans.summary().contains("root=110:1/60/30"))
++    }
++
++    @Test fun cutAndMissingCpuAreLabeled() {
++        val spans = HomeSpans()
++        spans.open(ms(100))
++        spans.limit(ms(300))
++        spans.scope(1, 120, 150, -1)
++        spans.scope(6, 210, 400, 180)
++        assertEquals(-1, spans.begin(6, ms(300), ms(230)))
++        spans.freeze(ms(450))
++        assertTrue(spans.summary().contains("hydrate=120:1/30/na"))
++        assertTrue(spans.summary().contains("root=210:1/90/na@210 cut=1"))
++        assertEquals("90 unattributed=10 outside=100 root:90", spans.overlap(ms(200), ms(200)))
++    }
++
++    @Test fun noClockAlignmentOnOldApis() {
++        val r = report(api = 24) { frame(5650, 100, -1) }
++        assertTrue(r.contains("estimated budget callback time; no frame alignment"))
++        assertFalse(r.contains("delayOverlap"))
++        assertFalse(r.contains("atShelf="))
++        assertTrue(report { frame(5650, 100, -1) }.contains("nonFirst n=1 over=na"))
++    }
++
++    @Test fun sameFrameBreakdownAndNearestNotCrossing() {
++        val r = report {
++            record(ms(75), false, ms(180), ms(16), ms(142), ms(3), ms(7), ms(2), 0, ms(5), ms(2))
++            record(ms(220), false, ms(220), ms(16), ms(90), ms(20), ms(22), ms(1), 0, ms(33), ms(44))
++            frame(5700, 12)
++        }
++        assertTrue(r.contains("peak@220 220/90/33/44/20/22/1"))
++        assertTrue(r.contains("late@75 180/142/5/2/3/7/2"))
++        assertTrue(r.contains("nearestNotCrossing@5700"))
++    }
++
++    @Test fun firstDrawCanOverlapShelfEvenWithNoOtherFrames() {
++        val r = report(state = launch(250)) { frame(100, 430, first = true) }
++        assertTrue(r.contains("peak=na"))
++        assertTrue(r.contains("atShelf=same as firstDraw"))
++        assertTrue(r.contains("partial"))
++    }
++
++    @Test fun callbackLossAndBoundedStorageAreHonest() {
++        val frames = HomeSample(2)
++        frames.frame(100, 19, dropped = 5)
++        frames.frame(200, -1)
++        frames.frame(300, 10)
++        frames.frame(400, 30)
++        frames.frame(20000, 50)
++        val r = frames.summary(launch(), 35, 60, true, HomeSpans())
++        assertTrue(r.contains("lostCallbacks=5 invalid=1 overflow=1 partial"))
++        assertTrue(r.contains("spans=na"))
++    }
++
++    @Test fun spanDepthIncompleteAndFreeze() {
++        val spans = HomeSpans()
++        spans.open(0)
++        repeat(32) { assertEquals(it, spans.begin(1, 1, 0)) }
++        assertEquals(-1, spans.begin(1, 1, 0))
++        spans.freeze(ms(30))
++        assertTrue(spans.summary().contains("lost=33"))
++        assertEquals(-1, spans.begin(1, 1, 0))
++    }
++}
+diff --git a/androidApp/src/main/kotlin/com/metrolist/android/App.kt b/androidApp/src/main/kotlin/com/metrolist/android/App.kt
+index be862f7b51a67cce41d2bddf7ed737bc501684ba..63b5ac8365d9049cdf9bb62f80f0985de22845fa 100644
+--- a/androidApp/src/main/kotlin/com/metrolist/android/App.kt
++++ b/androidApp/src/main/kotlin/com/metrolist/android/App.kt
+@@ -7,0 +8,2 @@ package com.metrolist.android
++import com.metrolist.shared.perf.HomePhase
++import com.metrolist.shared.perf.measureHome
+@@ -511 +513,2 @@ class App :
+-    override fun newImageLoader(context: Context): ImageLoader = createAppImageLoader(context)
++    override fun newImageLoader(context: Context): ImageLoader =
++        measureHome(HomePhase.IMAGE) { createAppImageLoader(context) }
+diff --git a/androidApp/src/main/kotlin/com/metrolist/android/MainActivity.kt b/androidApp/src/main/kotlin/com/metrolist/android/MainActivity.kt
+index a62af40cebabb84e21b9478f8e7f8be9d692466d..5068d92ba45d7ec9f5dd6d51c5a87b079b9cc3a3 100644
+--- a/androidApp/src/main/kotlin/com/metrolist/android/MainActivity.kt
++++ b/androidApp/src/main/kotlin/com/metrolist/android/MainActivity.kt
+@@ -2,0 +3 @@ package com.metrolist.android
++import com.metrolist.android.perf.HomeTiming
+@@ -162,0 +164 @@ class MainActivity : ComponentActivity() {
++                    if (HomeTiming.enabled) HomeTiming.splash(this)
+@@ -176,0 +179 @@ class MainActivity : ComponentActivity() {
++        if (HomeTiming.enabled) HomeTiming.start(this, startedAt, savedInstanceState != null)
+diff --git a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/HomeScreen.kt b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/HomeScreen.kt
+index 540918d2bc6a861de7881309bc8645ac6192e94b..ebf35b6a6f6464b89d3ebdcca3ebb48c8982f0bb 100644
+--- a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/HomeScreen.kt
++++ b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/HomeScreen.kt
+@@ -9,0 +10,2 @@ package com.metrolist.android.ui.screens
++import com.metrolist.android.perf.HomeTiming
++import com.metrolist.shared.perf.HomePhase
+@@ -168,0 +171,4 @@ fun HomeScreen(
++    if (HomeTiming.enabled && rootActive && !isTv) {
++        HomeTiming.Observe(listState, uiState.showLoadingPlaceholder, uiState.isRestoringCache,
++            uiState.error != null, remember { !uiState.hasNoHomeContent() })
++    }
+@@ -266 +272 @@ fun HomeScreen(
+-                Modifier
++                (if (HomeTiming.enabled) HomeTiming.measure(Modifier, HomePhase.ROOT) else Modifier)
+@@ -350 +356,2 @@ fun HomeScreen(
+-                                modifier = Modifier.padding(top = 1.dp),
++                                modifier = (if (HomeTiming.enabled) HomeTiming.measure(Modifier, HomePhase.CHIP) else Modifier)
++                                    .padding(top = 1.dp),
+diff --git a/androidApp/src/withoutHomeTiming/kotlin/com/metrolist/android/perf/HomeTiming.kt b/androidApp/src/withoutHomeTiming/kotlin/com/metrolist/android/perf/HomeTiming.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..1008be305c2008997829f6367259929af43a027a
+--- /dev/null
++++ b/androidApp/src/withoutHomeTiming/kotlin/com/metrolist/android/perf/HomeTiming.kt
+@@ -0,0 +1,16 @@
++package com.metrolist.android.perf
++
++import androidx.activity.ComponentActivity
++import androidx.compose.ui.Modifier
++import androidx.compose.foundation.lazy.LazyListState
++import androidx.compose.runtime.Composable
++
++// Compile-time dead branches, including ordinary debug, release, izzy and benchmark.
++@Suppress("UNUSED_PARAMETER")
++internal object HomeTiming {
++    const val enabled = false
++    fun measure(modifier: Modifier, tag: Int) = modifier
++    fun start(activity: ComponentActivity, activityStartMs: Long, restored: Boolean) = Unit
++    fun splash(activity: ComponentActivity) = Unit
++    @Composable fun Observe(state: LazyListState, loading: Boolean, restoring: Boolean, error: Boolean, content: Boolean) = Unit
++}
+diff --git a/shared/build.gradle.kts b/shared/build.gradle.kts
+index 8c6989cc78ff1c14deaa25509a56bdabb2f1eef9..bcf3a607cac4f34ccd4dcdf609033acf3eb9f495 100644
+--- a/shared/build.gradle.kts
++++ b/shared/build.gradle.kts
+@@ -385,0 +386,8 @@ kotlin {
++        val timing = providers.gradleProperty("kakalistHomeTiming").orNull == "true"
++        if (timing) {
++            require(gradle.startParameter.taskNames.isNotEmpty() && gradle.startParameter.taskNames.all {
++                it in setOf(":androidApp:assembleDebug", ":androidApp:assembleDebugAndroidTest",
++                    ":androidApp:testDebugUnitTest", ":shared:compileAndroidMain")
++            }) { "Build Home diagnostics separately from non-debug variants" }
++        }
++        getByName("commonMain").kotlin.srcDir(if (timing) "src/homeProbe/kotlin" else "src/withoutProbe/kotlin")
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/perf/HomePhase.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/perf/HomePhase.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..97bb48bf553071c5b99c068dbc1455427bd38aac
+--- /dev/null
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/perf/HomePhase.kt
+@@ -0,0 +1,16 @@
++package com.metrolist.shared.perf
++
++// Compile-time numeric tags; the ordinary build inlines the unmodified block.
++object HomePhase {
++    const val RESTORE = 0
++    const val HYDRATE = 1
++    const val PINS = 2
++    const val PRIMARY = 3
++    const val SHELF = 4
++    const val MISS = 5
++    const val ROOT = 6
++    const val CHIP = 7
++    const val IMAGE = 8
++    const val PRIMARY_COMMITTED = 9
++    const val RESTORE_COMMITTED = 10
++}
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/HomeShelfBuilder.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/HomeShelfBuilder.kt
+index 8d1fc89d8e08e6787e4242c638eb53e9a942e64b..28bb14e6dd3e34f641be4f0e116d7918bf270fe2 100644
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/HomeShelfBuilder.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/HomeShelfBuilder.kt
+@@ -2,0 +3,2 @@ package com.metrolist.shared.ui.screens
++import com.metrolist.shared.perf.HomePhase
++import com.metrolist.shared.perf.measureHome
+@@ -547 +549 @@ class HomeShelfCache {
+-    ): List<HomeShelf> {
++    ): List<HomeShelf> = measureHome(HomePhase.SHELF) {
+@@ -561 +563 @@ class HomeShelfCache {
+-            shelves = HomeShelfBuilder.build(content, text, pageWidth)
++            shelves = measureHome(HomePhase.MISS) { HomeShelfBuilder.build(content, text, pageWidth) }
+@@ -566 +568 @@ class HomeShelfCache {
+-        return shelves
++        shelves
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeViewModel.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeViewModel.kt
+index ab6125b8ef3c0f213455d45aebcae16ade640002..716a323c956278ea28d8b1f5e2a982adf3d6a6e6 100644
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeViewModel.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/HomeViewModel.kt
+@@ -2,0 +3,2 @@ package com.metrolist.shared.viewmodels
++import com.metrolist.shared.perf.HomePhase
++import com.metrolist.shared.perf.measureHome
+@@ -210,8 +212,10 @@ internal suspend fun MutableStateFlow<HomeViewModel.HomeUiState>.publishPrimaryH
+-                    when {
+-                        !isCurrent() -> false
+-                        !libraryIsCurrent() -> throw HomeLibraryRevisionChangedException()
+-                        version != BlockedContent.version.value || filters != BlockedContent.snapshot() -> null
+-                        !compareAndSet(base, visible) -> null
+-                        else -> {
+-                            retain(raw)
+-                            true
++                    measureHome(HomePhase.PRIMARY) {
++                        when {
++                            !isCurrent() -> false
++                            !libraryIsCurrent() -> throw HomeLibraryRevisionChangedException()
++                            version != BlockedContent.version.value || filters != BlockedContent.snapshot() -> null
++                            !compareAndSet(base, visible) -> null
++                            else -> {
++                                measureHome(HomePhase.PRIMARY_COMMITTED) { retain(raw) }
++                                true
++                            }
+@@ -436,6 +440,23 @@ class HomeViewModel(
+-                val userPlaylistIds = restoredState.userPlaylists.map { it.id.removePrefix("VL") }.toSet()
+-                speedDialRecommendationItems =
+-                    restoredState
+-                        .speedDialUnpinnedItems()
+-                        .filterNot { item ->
+-                            item is PlaylistItem && (item.isEditable || canonicalHomeItemId(item) in userPlaylistIds)
++                measureHome(HomePhase.RESTORE) {
++                    val userPlaylistIds = restoredState.userPlaylists.map { it.id.removePrefix("VL") }.toSet()
++                    speedDialRecommendationItems =
++                        restoredState
++                            .speedDialUnpinnedItems()
++                            .filterNot { item ->
++                                item is PlaylistItem && (item.isEditable || canonicalHomeItemId(item) in userPlaylistIds)
++                            }
++                    latestSpeedDialItemMetadata =
++                        restoredState.speedDialItems
++                            .associateBy { it.id }
++                    val restored =
++                        restoredState.copy(
++                            isLoading = !restoredState.hasHomeFeedContent(),
++                            isRefreshing = false,
++                            isRevalidating = false,
++                            isLoadingMore = false,
++                            error = null,
++                            speedDialSurprisePinned = Settings.shared.speedDialSurprisePinned,
++                        )
++                    _uiState.value =
++                        restored.withoutBlockedContent().let {
++                            it.copy(isLoading = !it.hasHomeFeedContent(), isRestoringCache = true)
+@@ -443,15 +464,7 @@ class HomeViewModel(
+-                latestSpeedDialItemMetadata =
+-                    restoredState.speedDialItems
+-                        .associateBy { it.id }
+-                val restored =
+-                    restoredState.copy(
+-                        isLoading = !restoredState.hasHomeFeedContent(),
+-                        isRefreshing = false,
+-                        isRevalidating = false,
+-                        isLoadingMore = false,
+-                        error = null,
+-                        speedDialSurprisePinned = Settings.shared.speedDialSurprisePinned,
+-                    )
+-                _uiState.value =
+-                    restored.withoutBlockedContent().let {
+-                        it.copy(isLoading = !it.hasHomeFeedContent(), isRestoringCache = true)
++                    measureHome(HomePhase.RESTORE_COMMITTED) { Unit }
++                    if (restoredState.selectedChip != null) {
++                        cachedSelectedChipContent = restored
++                    } else if (!restoredState.isAllContentPending) {
++                        val locale = GlobalYouTube.innerTube.locale
++                        lastKnownLocaleSignature = "${locale.hl}:${locale.gl}"
++                        cachedAllContent = restored
+@@ -459,6 +471,0 @@ class HomeViewModel(
+-                if (restoredState.selectedChip != null) {
+-                    cachedSelectedChipContent = restored
+-                } else if (!restoredState.isAllContentPending) {
+-                    val locale = GlobalYouTube.innerTube.locale
+-                    lastKnownLocaleSignature = "${locale.hl}:${locale.gl}"
+-                    cachedAllContent = restored
+@@ -475,10 +482,13 @@ class HomeViewModel(
+-                    _uiState.update { state ->
+-                        val hydratedState = state.withLocalSongMetadata(restoredMetadata).withoutBlockedContent()
+-                        if (hydratedState.selectedChip == null && !hydratedState.isAllContentPending) {
+-                            val hydratedUserPlaylistIds = hydratedState.userPlaylists.map { it.id.removePrefix("VL") }.toSet()
+-                            speedDialRecommendationItems =
+-                                hydratedState
+-                                    .speedDialUnpinnedItems()
+-                                    .filterNot { item ->
+-                                        item is PlaylistItem && (item.isEditable || canonicalHomeItemId(item) in hydratedUserPlaylistIds)
+-                                    }
++                    measureHome(HomePhase.HYDRATE) {
++                        _uiState.update { state ->
++                            val hydratedState = state.withLocalSongMetadata(restoredMetadata).withoutBlockedContent()
++                            if (hydratedState.selectedChip == null && !hydratedState.isAllContentPending) {
++                                val hydratedUserPlaylistIds = hydratedState.userPlaylists.map { it.id.removePrefix("VL") }.toSet()
++                                speedDialRecommendationItems =
++                                    hydratedState
++                                        .speedDialUnpinnedItems()
++                                        .filterNot { item ->
++                                            item is PlaylistItem && (item.isEditable || canonicalHomeItemId(item) in hydratedUserPlaylistIds)
++                                        }
++                            }
++                            hydratedState
+@@ -486 +496,2 @@ class HomeViewModel(
+-                        hydratedState
++                        cachedAllContent = cachedAllContent?.withLocalSongMetadata(restoredMetadata)
++                        cachedSelectedChipContent = cachedSelectedChipContent?.withLocalSongMetadata(restoredMetadata)
+@@ -488,2 +498,0 @@ class HomeViewModel(
+-                    cachedAllContent = cachedAllContent?.withLocalSongMetadata(restoredMetadata)
+-                    cachedSelectedChipContent = cachedSelectedChipContent?.withLocalSongMetadata(restoredMetadata)
+@@ -507,34 +516,28 @@ class HomeViewModel(
+-                    latestSpeedDialItemMetadata =
+-                        pinned
+-                            .mapNotNull { pin ->
+-                                val cached = latestSpeedDialItemMetadata[pin.id]
+-                                val stored = storedSongs[pin.id]
+-                                val metadata =
+-                                    if (cached is SongItem && stored != null) {
+-                                        cached.withFallbackMetadata(stored)
+-                                    } else if (cached is PlaylistItem) {
+-                                        cached.copy(thumbnail = pin.thumbnailUrl ?: cached.thumbnail)
+-                                    } else {
+-                                        cached ?: stored
+-                                    }
+-                                metadata?.let { pin.id to it }
+-                            }.toMap()
+-                    Logger.d(
+-                        HOME_LOG_TAG,
+-                        "speed dial metadata pins=${pinned.size} hydrated=${latestSpeedDialItemMetadata.size}",
+-                    )
+-                    _uiState.update { state ->
+-                        val withPins =
+-                            if (shouldApplyGlobalSpeedDialPins(state.selectedChip)) {
+-                                state.withSpeedDialPins(pinned, speedDialRecommendationItems).withoutBlockedContent()
+-                            } else {
+-                                state
+-                            }
+-                        withPins.copy(isRestoringCache = false)
+-                    }
+-                    if (initialSpeedDialPins.complete(Unit)) {
+-                        Logger.d(HOME_LOG_TAG, "startup cache ready elapsedMs=${cacheStart.elapsedNow().inWholeMilliseconds}")
+-                    }
+-                    cachedAllContent =
+-                        cachedAllContent?.let { cached ->
+-                            cached.withSpeedDialPins(pinned, speedDialRecommendationsFor(cached))
++                    measureHome(HomePhase.PINS) {
++                        latestSpeedDialItemMetadata =
++                            pinned
++                                .mapNotNull { pin ->
++                                    val cached = latestSpeedDialItemMetadata[pin.id]
++                                    val stored = storedSongs[pin.id]
++                                    val metadata =
++                                        if (cached is SongItem && stored != null) {
++                                            cached.withFallbackMetadata(stored)
++                                        } else if (cached is PlaylistItem) {
++                                            cached.copy(thumbnail = pin.thumbnailUrl ?: cached.thumbnail)
++                                        } else {
++                                            cached ?: stored
++                                        }
++                                    metadata?.let { pin.id to it }
++                                }.toMap()
++                        Logger.d(
++                            HOME_LOG_TAG,
++                            "speed dial metadata pins=${pinned.size} hydrated=${latestSpeedDialItemMetadata.size}",
++                        )
++                        _uiState.update { state ->
++                            val withPins =
++                                if (shouldApplyGlobalSpeedDialPins(state.selectedChip)) {
++                                    state.withSpeedDialPins(pinned, speedDialRecommendationItems).withoutBlockedContent()
++                                } else {
++                                    state
++                                }
++                            withPins.copy(isRestoringCache = false)
+@@ -542,3 +545,2 @@ class HomeViewModel(
+-                    publishedPrimaryAllContent.update { primary ->
+-                        primary?.let { (generation, state) ->
+-                            generation to state.withSpeedDialPins(pinned, speedDialRecommendationsFor(state))
++                        if (initialSpeedDialPins.complete(Unit)) {
++                            Logger.d(HOME_LOG_TAG, "startup cache ready elapsedMs=${cacheStart.elapsedNow().inWholeMilliseconds}")
+@@ -546,4 +548,13 @@ class HomeViewModel(
+-                    }
+-                    publishedPrimaryChipContent.update { primary ->
+-                        primary?.let { (generation, state) ->
+-                            generation to state.withSpeedDialPins(pinned, state.speedDialUnpinnedItems())
++                        cachedAllContent =
++                            cachedAllContent?.let { cached ->
++                                cached.withSpeedDialPins(pinned, speedDialRecommendationsFor(cached))
++                            }
++                        publishedPrimaryAllContent.update { primary ->
++                            primary?.let { (generation, state) ->
++                                generation to state.withSpeedDialPins(pinned, speedDialRecommendationsFor(state))
++                            }
++                        }
++                        publishedPrimaryChipContent.update { primary ->
++                            primary?.let { (generation, state) ->
++                                generation to state.withSpeedDialPins(pinned, state.speedDialUnpinnedItems())
++                            }
+diff --git a/shared/src/homeProbe/kotlin/com/metrolist/shared/perf/Measure.kt b/shared/src/homeProbe/kotlin/com/metrolist/shared/perf/Measure.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..414d19a0402c2168df1d1de872fb65720f5f3cba
+--- /dev/null
++++ b/shared/src/homeProbe/kotlin/com/metrolist/shared/perf/Measure.kt
+@@ -0,0 +1,17 @@
++package com.metrolist.shared.perf
++
++import kotlin.concurrent.Volatile
++
++interface HomeObserver {
++    fun begin(phase: Int): Int
++    fun finish(token: Int)
++}
++
++@Volatile
++var homeObserver: HomeObserver? = null
++
++inline fun <T> measureHome(phase: Int, block: () -> T): T {
++    val observer = homeObserver
++    val token = observer?.begin(phase) ?: -1
++    return try { block() } finally { if (token >= 0) observer?.finish(token) }
++}
+diff --git a/shared/src/withoutProbe/kotlin/com/metrolist/shared/perf/Measure.kt b/shared/src/withoutProbe/kotlin/com/metrolist/shared/perf/Measure.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..234c4c7e01daf5736a4f0c330b7c8397a760dbdc
+--- /dev/null
++++ b/shared/src/withoutProbe/kotlin/com/metrolist/shared/perf/Measure.kt
+@@ -0,0 +1,4 @@
++package com.metrolist.shared.perf
++
++@Suppress("UNUSED_PARAMETER")
++inline fun <T> measureHome(phase: Int, block: () -> T): T = block()
