@@ -47,11 +47,11 @@ internal class AndroidListeningHistory(
             listeningClock.reset()
             listeningIsPlaying = false
         } else {
-            val song = player.currentSong.value
+            val song = player.currentSong.value.forAndroidReporting()
             listeningSongId = song?.id
             lastListeningSong = song
             listeningClock.reset()
-            listeningIsPlaying = player.isPlaying.value
+            listeningIsPlaying = song != null && player.isPlaying.value
             listeningClock.update(listeningIsPlaying, Settings.shared.pauseListenHistory)
         }
     }
@@ -71,13 +71,14 @@ internal class AndroidListeningHistory(
         newPlayback: Boolean,
     ) {
         if (!enabled) return
-        if (newPlayback || song?.id != listeningSongId) {
+        val reportable = song.forAndroidReporting()
+        if (newPlayback || reportable?.id != listeningSongId) {
             finishSession()
-            lastListeningSong = song
-            listeningSongId = song?.id
+            lastListeningSong = reportable
+            listeningSongId = reportable?.id
         }
-        listeningIsPlaying = playing
-        listeningClock.update(playing, Settings.shared.pauseListenHistory)
+        listeningIsPlaying = reportable != null && playing
+        listeningClock.update(listeningIsPlaying, Settings.shared.pauseListenHistory)
     }
 
     internal fun onHistoryPausedChanged(paused: Boolean) {

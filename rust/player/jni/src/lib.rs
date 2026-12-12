@@ -231,3 +231,44 @@ pub extern "system" fn Java_com_metrolist_shared_cast_RustFcast_numericV1(
 }
 
 mod offline_session;
+
+// No process-global profile, hidden I/O, native pointers or provider identifiers across JNI.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_metrolist_shared_recommendations_RustRecommendationNative_classifyV1(
+    _: JNIEnv,
+    _: JClass,
+    action: i32,
+    origin: i32,
+    end: i32,
+    audible_ms: i64,
+    duration_ms: i64,
+) -> i32 {
+    kakalist_player::recommend::wire::classify(action, origin, end, audible_ms, duration_ms)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_metrolist_shared_recommendations_RustRecommendationNative_rankV1<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _: JClass<'local>,
+    input: jni::objects::JLongArray<'local>,
+) -> jni::sys::jintArray {
+    catch_unwind(AssertUnwindSafe(|| {
+        let n = usize::try_from(env.get_array_length(&input).ok()?).ok()?;
+        if n > kakalist_player::recommend::wire::MAX_WORDS {
+            return None;
+        }
+        let mut words = vec![0; n];
+        env.get_long_array_region(&input, 0, &mut words).ok()?;
+        let out = kakalist_player::recommend::wire::rank_frame(&words)?;
+        let reply = env.new_int_array(out.len() as i32).ok()?;
+        env.set_int_array_region(&reply, 0, &out).ok()?;
+        Some(reply.into_raw())
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(ptr::null_mut())
+}

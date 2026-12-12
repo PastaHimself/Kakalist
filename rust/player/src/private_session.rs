@@ -123,7 +123,15 @@ fn preview(path: &str, id: &str) -> Option<String> {
     }
     Some(r)
 }
+mod related;
+
 pub fn event(frame: &[u8]) -> Option<Vec<u8>> {
+    event_cancellable(frame, || false)
+}
+
+/// JNI supplies the worker's interrupt status only for opt-in related reads.
+/// Neither related operation takes the playback session/transport lock.
+pub fn event_cancellable(frame: &[u8], mut cancelled: impl FnMut() -> bool) -> Option<Vec<u8>> {
     if frame.len() > 8192 {
         return None;
     }
@@ -135,6 +143,13 @@ pub fn event(frame: &[u8]) -> Option<Vec<u8>> {
     match a.as_slice() {
         ["lists1", p, after] => return snapshots(p, after).map(String::into_bytes),
         ["rows1", p, id] => return preview(p, id).map(String::into_bytes),
+        ["related1", p, id, seed] => {
+            return related::find(p, id, seed.parse().ok()?, &mut cancelled).map(String::into_bytes)
+        }
+        ["relatedCheck1", p, id, seed, other, index, proof] => {
+            return related::check(p, id, seed.parse().ok()?, other, index.parse().ok()?, proof)
+                .then(|| b"ok".to_vec())
+        }
         _ => (),
     }
     let mut tbl = HANDLES.get_or_init(Default::default).lock().ok()?;

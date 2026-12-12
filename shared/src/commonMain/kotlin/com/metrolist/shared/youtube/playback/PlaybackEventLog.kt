@@ -2,6 +2,7 @@ package com.metrolist.shared.youtube.playback
 
 import com.metrolist.shared.playback.findPlaybackHttpStatusCode
 import com.metrolist.shared.utils.redactDiagnosticText
+import com.metrolist.shared.utils.redactPrivatePlaybackIds
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -106,7 +107,7 @@ object PlaybackEventLog {
                 level = level,
                 kind = kind,
                 message = diagnosticMessage,
-                videoId = videoId,
+                videoId = videoId?.let(::redactPrivatePlaybackIds),
                 clientName = clientName,
                 profileId = profileId,
                 details = diagnosticDetails,

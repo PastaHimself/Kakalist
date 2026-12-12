@@ -1738,7 +1738,7 @@ class MusicService :
                 player.currentSong.value to player.currentPlaybackResource.value
             }.distinctUntilChanged().collect { (song, resource) ->
                 when {
-                    song == null -> {
+                    song == null || isPrivatePlaybackReport(song.id, resource?.videoId) -> {
                         PlaybackErrorReporter.clearActivePlayback()
                     }
 
@@ -4340,7 +4340,7 @@ class MusicService :
         }
 
         val song =
-            player.currentSong.value?.let(SongMetadataState::apply) ?: run {
+            player.currentSong.value.forAndroidReporting()?.let(SongMetadataState::apply) ?: run {
                 DiscordRpcManager.clear()
                 return
             }

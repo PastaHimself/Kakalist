@@ -13,6 +13,10 @@ internal object PlaybackErrorReporter {
         song: SongItem,
         resource: PlaybackResource,
     ) {
+        if (isPrivatePlaybackReport(song.id, resource.videoId)) {
+            clearActivePlayback()
+            return
+        }
         if (!isCrashReportingAvailable()) return
         val breadcrumbKey = "${song.id}:${resource.clientName}:${resource.profileId}:${resource.itag}"
         val recordBreadcrumb = lastPlaybackBreadcrumbKey != breadcrumbKey
@@ -30,6 +34,7 @@ internal object PlaybackErrorReporter {
         error: Throwable,
         context: PlaybackErrorContext,
     ) {
+        if (isPrivatePlaybackReport(context.song?.id, context.resource?.videoId, context.videoId)) return
         if (!isCrashReportingAvailable()) return
         SentryPlaybackErrorReporter.report(
             error,

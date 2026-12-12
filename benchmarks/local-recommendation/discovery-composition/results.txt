@@ -1,0 +1,11 @@
+full k=10 quota=10 equal=10 singles=[10, 10, 10] quota_ids=[1, 21, 41, 2, 22, 3, 42, 23, 4, 43] equal_ids=[1, 21, 41, 2, 22, 42, 3, 23, 43, 4]
+library_only k=10 quota=3 equal=10 singles=[0, 0, 10] quota_ids=[41, 42, 43] equal_ids=[41, 42, 43, 44, 45, 46, 47, 48, 49, 50]
+recent_only k=10 quota=4 equal=10 singles=[10, 0, 0] quota_ids=[1, 2, 3, 4] equal_ids=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+sparse k=10 quota=6 equal=10 singles=[2, 1, 10] quota_ids=[1, 21, 41, 2, 42, 43] equal_ids=[1, 21, 41, 2, 42, 43, 44, 45, 46, 47]
+empty k=10 quota=0 equal=0 singles=[0, 0, 0] quota_ids=[] equal_ids=[]
+full k=20 quota=20 equal=20 singles=[20, 20, 20] quota_ids=[1, 21, 41, 2, 22, 3, 42, 23, 4, 43, 5, 24, 44, 6, 25, 7, 45, 26, 8, 46] equal_ids=[1, 21, 41, 2, 22, 42, 3, 23, 43, 4, 24, 44, 5, 25, 45, 6, 26, 46, 7, 27]
+library_only k=20 quota=6 equal=20 singles=[0, 0, 20] quota_ids=[41, 42, 43, 44, 45, 46] equal_ids=[41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60]
+recent_only k=20 quota=8 equal=20 singles=[20, 0, 0] quota_ids=[1, 2, 3, 4, 5, 6, 7, 8] equal_ids=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+sparse k=20 quota=9 equal=20 singles=[2, 1, 20] quota_ids=[1, 21, 41, 2, 42, 43, 44, 45, 46] equal_ids=[1, 21, 41, 2, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
+empty k=20 quota=0 equal=0 singles=[0, 0, 0] quota_ids=[] equal_ids=[]
+PASS: artist cap, trusted alias heard, blocked/unknown/availability, duplicate seed and multi-lane alias dedupe, strict as-of event construction and exposure exclusion

@@ -1,0 +1,23 @@
+{
+  "artists": 6343,
+  "items": 44621,
+  "largest_user_frac": 0.6248623099877831,
+  "prefix_sha256": "3eb909e3507dccb5ac4bbe14ddb538d984507181d547afb30104921de95f0b87",
+  "raw_rows": {
+    "complete": 100000,
+    "duplicate_rows": 50,
+    "excluded_same_instant_different_items": 88,
+    "strict_reported_ytm_watch_rows": 136
+  },
+  "time_summary": [
+    "2020-10-23T11:25:42+00:00",
+    "2021-02-11T13:07:46+00:00",
+    "2025-01-30T11:30:01+00:00",
+    "2026-07-12T16:06:09+00:00",
+    "2026-11-18T11:17:49+00:00",
+    "2026-12-06T22:13:37+00:00",
+    "2026-12-07T01:00:01+00:00"
+  ],
+  "used_rows": 99862,
+  "users": 1796
+}

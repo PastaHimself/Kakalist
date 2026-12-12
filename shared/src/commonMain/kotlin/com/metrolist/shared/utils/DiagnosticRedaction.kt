@@ -1,5 +1,15 @@
 package com.metrolist.shared.utils
 
+// These IDs include a SHA-256 of private WAV contents. Redact only at
+// reporting boundaries; playback and queue identity must not change.
+private const val PRIVATE_WAV_PREFIX = "local_rust_session_"
+private val privateWavId by lazy { Regex(PRIVATE_WAV_PREFIX + "[0-9a-f]{64}") }
+
+fun isPrivateWavId(id: String?): Boolean = id?.startsWith(PRIVATE_WAV_PREFIX) == true
+
+fun redactPrivatePlaybackIds(text: String): String =
+    if (PRIVATE_WAV_PREFIX in text) text.replace(privateWavId, "<private-local>") else text
+
 fun redactDiagnosticText(text: String): String =
     // Every pattern needs ':', '=', whitespace, three dots or 40 characters; plain values skip the regex passes, which
     // otherwise cost tens of milliseconds per playback event on slow phones.

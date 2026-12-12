@@ -5,6 +5,7 @@
 
 package com.metrolist.android
 
+import com.metrolist.shared.utils.redactPrivatePlaybackIds
 import android.app.Application
 import android.app.UiModeManager
 import android.app.WallpaperManager
@@ -311,7 +312,13 @@ class App :
         if (onboardingManager.isComplete) SentryManager.initialize(this)
 
         if (BuildConfig.DEBUG) {
-            Timber.plant(Timber.DebugTree())
+            // Redact the final formatted message, including Exo's incoming
+            // and outgoing IDs, without mutating any actual playback data.
+            Timber.plant(object : Timber.DebugTree() {
+                override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                    super.log(priority, tag, redactPrivatePlaybackIds(message), t)
+                }
+            })
         }
 
         val koinStart = SystemClock.elapsedRealtime()
