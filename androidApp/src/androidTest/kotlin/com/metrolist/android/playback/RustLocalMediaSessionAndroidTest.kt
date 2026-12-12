@@ -104,14 +104,22 @@ class RustLocalMediaSessionAndroidTest {
         sibling: String,
         expectedSong: String,
     ) {
-        fun unchanged() = main {
-            !controller.isPlaying && svc.player.queueState.value.currentIndex == 1 &&
-                svc.player.currentSong.value?.playlistOccurrenceId == "native:$source:1"
-        }
-
         // All three source rows are A. Only the first occurrence has a Related button.
         main { controller.pause() }
-        until("paused source before browsing") { !controller.isPlaying && !svc.player.isPlaying.value }
+        until("paused source before browsing") {
+            controller.playbackState == Player.STATE_READY && !controller.playWhenReady &&
+                !controller.isPlaying && !svc.player.isPlaying.value
+        }
+        val pausedAt = main { controller.currentPosition }
+        val sourceOccurrences = List(3) { "native:$source:$it" }
+        fun unchanged() = main {
+            val queue = svc.player.queueState.value
+            controller.playbackState == Player.STATE_READY && !controller.playWhenReady &&
+                !controller.isPlaying && !svc.player.isPlaying.value &&
+                kotlin.math.abs(controller.currentPosition - pausedAt) < 300L &&
+                queue.currentIndex == 1 && queue.entries.map { it.song.playlistOccurrenceId } == sourceOccurrences &&
+                svc.player.currentSong.value?.playlistOccurrenceId == sourceOccurrences[1]
+        }
         assertTrue(unchanged())
         clickAppLabel("New playlist")
         clickAppLabel("Browse saved offline sets")
