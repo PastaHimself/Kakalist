@@ -4340,7 +4340,7 @@ class MusicService :
         }
 
         val song =
-            player.currentSong.value?.let(SongMetadataState::apply) ?: run {
+            player.currentSong.value.forAndroidReporting()?.let(SongMetadataState::apply) ?: run {
                 DiscordRpcManager.clear()
                 return
             }

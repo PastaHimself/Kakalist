@@ -1,6 +1,9 @@
 package com.metrolist.android.ui.screens
 
+import android.content.Context
 import android.widget.Toast
+import java.io.File
+import java.io.IOException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
@@ -37,6 +40,14 @@ import com.metrolist.shared.playlistimport.RustOfflineSessionNative
 // A closed or replaced dialog must not accumulate concurrent private set reads.
 private val relatedRead by lazy { Dispatchers.IO.limitedParallelism(1) }
 
+private fun privateRoot(context: Context): File? = try {
+    RustOfflineCopies.root(context)
+} catch (_: IOException) {
+    null
+} catch (_: SecurityException) {
+    null
+}
+
 /** Explicit, private, read-only browse until a user chooses a specific occurrence. */
 @Composable
 internal fun RustSavedLibraryDialog(player: PlayerConnection?, dismiss: () -> Unit) {
@@ -63,7 +74,12 @@ internal fun RustSavedLibraryDialog(player: PlayerConnection?, dismiss: () -> Un
         val source = seed
         val cursor = after
         message = if (source == null) "Loading saved sets…" else "Looking in your other private WAV sets…"
-        val root = withContext(Dispatchers.IO) { RustOfflineCopies.root(context) }
+        val root = withContext(Dispatchers.IO) { privateRoot(context) }
+        if (root == null) {
+            message = "Cannot read private library."
+            busy = false
+            return@LaunchedEffect
+        }
         if (id == null) {
             val page = withContext(Dispatchers.IO) { RustOfflineSessionNative.saved(root, cursor) }
             cards = page?.cards.orEmpty()
@@ -115,7 +131,7 @@ internal fun RustSavedLibraryDialog(player: PlayerConnection?, dismiss: () -> Un
                             busy = true
                             scope.launch {
                                 val ok = withContext(relatedRead) {
-                                    RustOfflineSessionNative.isCurrent(RustOfflineCopies.root(context), id, source, pick)
+                                    privateRoot(context)?.let { RustOfflineSessionNative.isCurrent(it, id, source, pick) } == true
                                 }
                                 if (!ok) {
                                     picks = emptyList()
@@ -123,6 +139,7 @@ internal fun RustSavedLibraryDialog(player: PlayerConnection?, dismiss: () -> Un
                                     busy = false
                                 } else {
                                     connection.openRustOffline("snapshot:" + pick.set, pick.occurrence) { opened ->
+                                        if (!scope.isActive) return@openRustOffline
                                         busy = false
                                         if (opened) dismiss()
                                         else message = "Cannot play this saved set. Check private media and playback mode."
@@ -146,6 +163,7 @@ internal fun RustSavedLibraryDialog(player: PlayerConnection?, dismiss: () -> Un
                                     if (id != null && player != null) {
                                         busy = true
                                         player.openRustOffline("snapshot:" + id, r.occurrence) { ok ->
+                                            if (!scope.isActive) return@openRustOffline
                                             busy = false
                                             if (ok) dismiss()
                                             else message = "Cannot open this set. Check private media and playback mode."
