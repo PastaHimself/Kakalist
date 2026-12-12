@@ -21,6 +21,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.metrolist.android.App
 import com.metrolist.android.BuildConfig
 import com.metrolist.android.MainActivity
+import com.metrolist.android.locale.AppLocale
 import com.metrolist.shared.auth.AuthManager
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.loading
@@ -49,12 +50,13 @@ class LateHomeControl {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val app get() = inst.targetContext.applicationContext as App
 
-    private class Gate(val raw: KmpSettings) : KmpSettings by raw {
+    private class Gate(val raw: KmpSettings, private val expected: String) : KmpSettings by raw {
         val count = AtomicInteger()
         val entered = AtomicLong()
         val returned = AtomicLong()
         val open = CountDownLatch(1)
         @Volatile var armed = false
+        @Volatile var intact = false
         override fun getString(key: String, defaultValue: String): String {
             if (!armed || key != "lastHomePageJson") return raw.getString(key, defaultValue)
             check(Looper.myLooper() !== Looper.getMainLooper())
@@ -62,6 +64,7 @@ class LateHomeControl {
             entered.set(System.nanoTime())
             check(open.await(32, TimeUnit.SECONDS))
             val value = raw.getString(key, defaultValue)
+            intact = value.isNotEmpty() && value == expected
             returned.set(System.nanoTime())
             return value
         }
@@ -118,10 +121,21 @@ class LateHomeControl {
         check(seed.loadedHomeSongs().size == size)
         val store = app.getSharedPreferences("synthetic_late_control", Context.MODE_PRIVATE)
         check(store.all.isEmpty())
-        val gate = Gate(SharedPreferencesSettings(store))
+        // The real app reapplies the system region before the VM reads the cache.
+        // Blank resolved fields would make it correctly invalidate this synthetic blob.
+        val source = Settings.shared
+        val country = source.lastResolvedContentCountry
+        val language = source.lastResolvedContentLanguage
+        check(country.isNotBlank() && original.contentLocaleSignature?.substringAfterLast(':') == country)
+        check(language.isNotBlank() && language == AppLocale.systemLocale(app).toLanguageTag())
+        val expected = codec.encodeToString(HomeUiState.serializer(), seed)
+        val gate = Gate(SharedPreferencesSettings(store), expected)
         val test = Settings(gate)
         test.defaultOpenTab = "HOME"
-        test.lastHomePageJson = codec.encodeToString(HomeUiState.serializer(), seed)
+        check(source.contentCountry == test.contentCountry && source.contentLanguage == test.contentLanguage)
+        test.lastResolvedContentCountry = country
+        test.lastResolvedContentLanguage = language
+        test.lastHomePageJson = expected
         check(codec.decodeFromString(HomeUiState.serializer(), test.lastHomePageJson) == seed)
         return gate to test
     }
@@ -230,9 +244,13 @@ class LateHomeControl {
                     check(ui { current() === capture && capture.populated() < 0 && capture.result() == null })
                     released = System.nanoTime()
                     gate.open.countDown()
-                    await(9_000, "No observed shelf") { ui { capture.populated() >= 0 } }
+                    await(9_000, "No observed shelf") {
+                        check(gate.returned.get() == 0L || gate.intact) { "Cache read mismatch" }
+                        ui { capture.populated() >= 0 }
+                    }
                     val shelf = ui { capture.populated() }
                     check(gate.returned.get() in released..(origin + shelf))
+                    check(gate.intact) { "Cache read mismatch" }
                     // Sample after entry transitions without delaying publication or requesting draws.
                     val settle = origin + shelf + 1_000_000_000L - System.nanoTime()
                     if (settle > 0) TimeUnit.NANOSECONDS.sleep(settle)

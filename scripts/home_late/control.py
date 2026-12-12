@@ -86,6 +86,63 @@ def result(raw, mode, size):
     return dict(mode=mode, size=size, painted=int(paint), released=int(release), digest=digest, report=text)
 
 
+def fixture_failure(raw):
+    """Only fixed buckets, never messages, identifiers, stack frames, or event bodies."""
+    raw = raw[:128 * 1024].replace("\r", "")
+    codes = re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)$", raw, re.M)
+    # Exact unminified test pinned in apply.sh; ignore helper frames that do not
+    # identify a condition and look for the actual caller or an explicit failure.
+    spans = ((61, 68, "worker"), (97, 99, "network"), (103, 108, "canonical_seed"),
+             (109, 123, "temporary_profile"), (126, 130, "resolved_locale"),
+             (131, 140, "temporary_profile"), (168, 176, "entry"), (177, 183, "startup"),
+             (187, 194, "activity"), (195, 204, "skeleton"), (205, 216, "paint"),
+             (220, 237, "recreate"), (238, 246, "release"), (247, 253, "shelf"),
+             (254, 269, "visible"), (270, 279, "summary"), (283, 290, "delivery"),
+             (292, 297, "teardown"))
+    location = "unknown"
+    for token in re.findall(r"\(LateHomeControl\.kt:(\d{1,4})\)", raw):
+        location = next((name for lo, hi, name in spans
+                         if lo <= int(token) <= hi), "unknown")
+        if location != "unknown":
+            break
+    for literal, label in (("No visible gated Home skeleton", "skeleton"),
+                           ("No natural hardware commit", "paint"),
+                           ("No observed shelf", "shelf"),
+                           ("Cache read mismatch", "cache_read_mismatch"),
+                           ("No visible synthetic content", "visible"),
+                           ("No bounded report", "summary"),
+                           ("Probe still attached", "recreate"),
+                           ("Activity not stopped", "teardown")):
+        if literal in raw:
+            location = label
+            break
+    if "INSTRUMENTATION_FAILED" in raw or "INSTRUMENTATION_ABORTED" in raw or "shortMsg=" in raw:
+        category = "runner_failure"
+    elif "-3" in codes or "-4" in codes:
+        category = "skipped"
+    elif "-1" in codes or "-2" in codes or "FAILURES!!!" in raw or "INSTRUMENTATION_STATUS: stack=" in raw:
+        category = "test_failure"
+    elif "late_home=" in raw or "2" in codes:
+        category = "bad_receipt"
+    elif codes == ["1", "0"] and "OK (1 test)" in raw:
+        category = "missing_receipt"
+    else:
+        category = "unknown_runner"
+    detail = next((key for key in ("IllegalStateException", "TimeoutCancellationException",
+                  "SecurityException", "NoSuchFieldException", "NoSuchMethodException",
+                  "IllegalArgumentException", "AssertionError", "ClassNotFoundException",
+                  "NoClassDefFoundError") if key in raw), "unknown")
+    return f"{category}/{location}/{detail}"
+
+
+def checked_result(raw, mode, size):
+    try:
+        return result(raw, mode, size)
+    except ValueError:
+        # Keep all existing success checks intact, even if an event appears valid.
+        raise ValueError(f"{mode}/{size}: {fixture_failure(raw)}") from None
+
+
 def check_pairs(results):
     require([(r["mode"], r["size"]) for r in results] == list(ORDER), "Missing control")
     for count in (96, 288):
@@ -117,7 +174,7 @@ def run(directory):
         shell("am", "force-stop", PKG)
         raw = shell("am", "instrument", "-w", "-r", "-e", "syntheticLateHome", "1",
                     "-e", "mode", mode, "-e", "tracks", str(count), "-e", "class", TEST + "#isolated", component)
-        item = result(raw, mode, count)
+        item = checked_result(raw, mode, count)
         try:
             check_report(mode, item["painted"], item["released"], item["digest"], item["report"])
         except ValueError as exc:

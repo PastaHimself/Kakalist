@@ -2,7 +2,7 @@ name: Home v3 offline control
 on:
   pull_request:
     branches: [perf/home-cold-publication]
-    types: [opened]
+    types: [synchronize]
     paths:
       - '.github/workflows/home-late-v3.yml'
 permissions:
@@ -14,6 +14,8 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'probe/home-late-v3' &&
       github.event.pull_request.base.sha == '1c8951f7a4b3cfa93bf876ea5f16bf21b77486e2' &&
+      github.event.before == '91b2f2b25aaaf1bfbeba38fa29e1d8facd749588' &&
+      github.event.after == github.event.pull_request.head.sha &&
       github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 70
@@ -21,14 +23,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           submodules: recursive
           persist-credentials: false
       - name: Verify the exact diagnostic overlay before installing dependencies
         run: |
           set -euo pipefail
-          python3 -B scripts/home_late/test_control.py
           bash scripts/home_late/apply.sh
+          python3 -B scripts/home_late/test_control.py
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin

@@ -2,7 +2,7 @@
 import base64
 import unittest
 
-from control import ORDER, TEST, check_pairs, check_report, result
+from control import ORDER, TEST, check_pairs, check_report, result, checked_result, fixture_failure
 
 
 TITLE = """Kakalist #8 probe v3, API 35, 60Hz, ms, savedActivity=false
@@ -77,6 +77,32 @@ class Control(unittest.TestCase):
                     ok.replace("late_home=", "wrong="), ok.replace(TEST, "Other")):
             with self.assertRaises(ValueError):
                 result(bad, "late", 96)
+
+    def test_selective_stage_reporting(self):
+        for location, stage in (("104", "canonical_seed"), ("117", "temporary_profile"),
+                                ("129", "resolved_locale"), ("192", "activity"),
+                                ("195", "skeleton"), ("213", "paint"), ("229", "recreate"),
+                                ("247", "shelf"), ("262", "visible"), ("270", "summary"),
+                                ("293", "teardown"), ("8899", "unknown")):
+            raw = ("INSTRUMENTATION_STATUS: stack=java.lang.IllegalStateException: PRIVATE_MARKER\n"
+                   f"at {TEST}.isolated(LateHomeControl.kt:{location})\n"
+                   "INSTRUMENTATION_STATUS_CODE: -2\nFAILURES!!!\n")
+            self.assertEqual(fixture_failure(raw), "test_failure/" + stage + "/IllegalStateException")
+            with self.assertRaises(ValueError) as raised:
+                checked_result(raw, "late", 96)
+            self.assertNotIn("PRIVATE_MARKER", str(raised.exception))
+
+    def test_no_loss_of_failure_gate(self):
+        self.assertIn("/cache_read_mismatch/", fixture_failure("Cache read mismatch"))
+        for raw, category in ((wire().replace("late_home=", "wrong="), "bad_receipt"),
+                              ("INSTRUMENTATION_STATUS_CODE: -4\n", "skipped"),
+                              ("INSTRUMENTATION_RESULT: shortMsg=REDACT_ME", "runner_failure"),
+                              ("INSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS_CODE: 0\n"
+                               "OK (1 test)\n", "missing_receipt"), ("", "unknown_runner")):
+            self.assertEqual(fixture_failure(raw).split("/")[0], category)
+            with self.assertRaises(ValueError):
+                checked_result(raw, "late", 96)
+        self.assertEqual(checked_result(wire(), "late", 96), result(wire(), "late", 96))
 
     def test_no_mixed_or_missing_pairs(self):
         rows = [dict(mode=name, size=n, digest=str(n)) for name, n in ORDER]
