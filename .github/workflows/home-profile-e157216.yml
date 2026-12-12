@@ -1,0 +1,98 @@
+name: Home five-method ART comparison
+on:
+  pull_request:
+    branches: [main]
+    types: [opened]
+    paths:
+      - '.github/workflows/home-profile-e157216.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: >-
+      github.repository == 'PastaHimself/Kakalist' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'probe/home-profile-e157216' &&
+      github.event.pull_request.base.sha == 'e15721635bbbb48e6d8a616547398d8f01238a8a' &&
+      github.event.pull_request.draft &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          submodules: recursive
+          persist-credentials: false
+      - name: Require only this test overlay on the pinned fork sources
+        env:
+          HEAD_TO_VERIFY: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=e15721635bbbb48e6d8a616547398d8f01238a8a
+          test "$(git rev-list -n1 --parents HEAD)" = "$HEAD_TO_VERIFY $base"
+          test -z "$(git status --porcelain)"
+          git submodule status --recursive > "$RUNNER_TEMP/submodules"
+          test -s "$RUNNER_TEMP/submodules"
+          ! grep -Eq '^[^ ]' "$RUNNER_TEMP/submodules" || exit 1
+          expected=$(printf '%s\n' .github/workflows/home-profile-e157216.yml scripts/home_profile/{emulator.sh,pair.py,probe.py,test_probe.py})
+          test "$(git diff --name-only "$base" HEAD)" = "$expected"
+          test "$(git diff --name-only --diff-filter=A "$base" HEAD)" = "$expected"
+          git diff --check "$base" HEAD
+          python3 -B -m unittest discover -s scripts/phone_perf
+          python3 -B -m unittest discover -s scripts/home_profile
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build and verify one nondebug offline fixture with temporary QA signature
+        run: |
+          set -euo pipefail
+          umask 077
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" 'platforms;android-37.2' 'build-tools;37.0.0' 'ndk;30.0.16248370' 'cmake;4.1.2' 'platform-tools' emulator 'system-images;android-35;google_apis;x86_64' </dev/null
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          rustup toolchain install 1.85.1 --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_android_jni.sh "$RUNNER_TEMP/kakalist-jni"
+          export KAKALIST_FOOJAY_DIR="$RUNNER_TEMP/kakalist-foojay"
+          python3 rust/player/scripts/prefetch_foojay.py "$KAKALIST_FOOJAY_DIR" --with-develocity --with-kotlin-marker --with-android-marker
+          qa=$(mktemp -d "$RUNNER_TEMP/qa-signing.XXXXXXXX")
+          trap 'rm -f -- "$qa/bench.p12"; rmdir -- "$qa" || true' EXIT
+          keytool -genkeypair -noprompt -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 2 \
+            -dname 'CN=Kakalist Temporary QA' -alias androiddebugkey -keystore "$qa/bench.p12" -storepass android -keypass android
+          keytool -exportcert -alias androiddebugkey -keystore "$qa/bench.p12" -storepass android > "$RUNNER_TEMP/runner-debug-cert.der"
+          ./gradlew --no-daemon --no-scan --max-workers=2 -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" :androidApp:assembleBenchmark \
+            "-Pandroid.injected.signing.store.file=$qa/bench.p12" -Pandroid.injected.signing.store.type=PKCS12 \
+            -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android \
+            -PkakalistRustPlaylistJni=true -PkakalistRustQueueJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+          mapfile -t apks < <(find androidApp/build/outputs/apk/benchmark -name '*.apk')
+          test "${#apks[@]}" = 1
+          apk="$RUNNER_TEMP/base.apk"
+          cp "${apks[0]}" "$apk"
+          sha256sum "$apk" | cut -d' ' -f1 >"$RUNNER_TEMP/apk.sha"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" >"$RUNNER_TEMP/signers"
+          python3 -B scripts/phone_perf/signer.py "$RUNNER_TEMP/signers" "$RUNNER_TEMP/runner-debug-cert.der"
+          "$tools/apkanalyzer" manifest print "$apk" >"$RUNNER_TEMP/manifest.xml"
+          "$tools/apkanalyzer" dex code --class com.metrolist.android.perf.HomeFixtureActivity "$apk" >"$RUNNER_TEMP/fixture.dex.txt"
+          grep -q 'onCreate(' "$RUNNER_TEMP/fixture.dex.txt"
+          test -s androidApp/build/outputs/mapping/benchmark/mapping.txt
+          PATH="$tools:$PATH" python3 -B scripts/home_profile/pair.py "$apk" "$RUNNER_TEMP"
+      - name: Measure fresh synthetic installs only, loopback-only hosted emulator
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          test -e /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          emulator -accel-check
+          sudo unshare --net bash -c '
+            set -eu
+            ip link set lo up
+            exec runuser -u "$1" -- env -i HOME="$2" PATH="$3" ANDROID_HOME="$4" RUNNER_TEMP="$5" \
+              JAVA_HOME="$6" LANG=C.UTF-8 GITHUB_ACTIONS="$7" GITHUB_REPOSITORY="$8" GITHUB_EVENT_NAME="$9" \
+              GITHUB_HEAD_REF="${10}" GITHUB_BASE_REF="${11}" HOME_PROFILE_PROBE=e15721635bbbb48e6d8a616547398d8f01238a8a \
+              bash scripts/home_profile/emulator.sh
+          ' _ "$(id -un)" "$HOME" "$PATH" "$ANDROID_HOME" "$RUNNER_TEMP" "$JAVA_HOME" \
+              "$GITHUB_ACTIONS" "$GITHUB_REPOSITORY" "$GITHUB_EVENT_NAME" "$GITHUB_HEAD_REF" "$GITHUB_BASE_REF"
