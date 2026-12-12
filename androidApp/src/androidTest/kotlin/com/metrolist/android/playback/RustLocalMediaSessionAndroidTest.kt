@@ -189,14 +189,35 @@ class RustLocalMediaSessionAndroidTest {
         clickAppLabel("Back to tracks")
         clickAppLabel("Related")
         clickAppLabel(label)
-        until("saved sibling's fourth occurrence plays its nine-second PCM file") {
+        val targetOrder = List(4) { "native:$sibling:$it" }
+        var sawOrder = false
+        var sawTarget = false
+        var sawDuration = false
+        var sawPlaying = false
+        val targetDiagnostic = {
+            val p = svc.player
+            val q = p.queueState.value
+            val order = q.entries.map { targetOrder.indexOf(it.song.playlistOccurrenceId) }
+            "; index=${q.currentIndex} order=$order occurrence=${targetOrder.indexOf(p.currentSong.value?.playlistOccurrenceId)}" +
+                " song=${p.currentSong.value?.id == expectedSong} resource=${p.currentPlaybackResource.value?.videoId == expectedSong}" +
+                " controller(state,intent,playing,duration,ms)=${controller.playbackState},${controller.playWhenReady}," +
+                "${controller.isPlaying},${controller.duration},${controller.currentPosition}" +
+                " service=${p.playbackState},${p.wantsPlayback},${p.isPlaying.value},${p.duration.value},${p.getRealtimePositionMs()}" +
+                " seen(order,target,duration,playing)=$sawOrder,$sawTarget,$sawDuration,$sawPlaying"
+        }
+        until("saved sibling's fourth occurrence plays its nine-second PCM file", targetDiagnostic) {
             val queue = svc.player.queueState.value
             val song = svc.player.currentSong.value
-            queue.currentIndex == 3 && queue.entries.map { it.song.playlistOccurrenceId } ==
-                List(4) { "native:$sibling:$it" } &&
-                song?.playlistOccurrenceId == "native:$sibling:3" && song.id == expectedSong &&
-                controller.playbackState == Player.STATE_READY && controller.duration in 8900L..9100L &&
-                controller.isPlaying && controller.currentPosition > 300
+            val ordered = queue.currentIndex == 3 && queue.entries.map { it.song.playlistOccurrenceId } == targetOrder
+            val target = song?.playlistOccurrenceId == targetOrder[3] && song.id == expectedSong &&
+                svc.player.currentPlaybackResource.value?.videoId == expectedSong
+            val durationMatches = controller.duration in 8900L..9100L
+            val playing = controller.playbackState == Player.STATE_READY && controller.isPlaying && controller.currentPosition > 300
+            sawOrder = sawOrder || ordered
+            sawTarget = sawTarget || target
+            sawDuration = sawDuration || durationMatches
+            sawPlaying = sawPlaying || playing
+            ordered && target && durationMatches && playing
         }
         println("RUST_OFFLINE_MEDIA3_SAVED_TOGETHER_OK")
     }

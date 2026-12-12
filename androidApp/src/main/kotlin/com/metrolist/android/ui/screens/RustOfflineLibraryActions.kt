@@ -128,12 +128,16 @@ internal fun RustSavedLibraryDialog(player: PlayerConnection?, dismiss: () -> Un
                             val id = selected ?: return@TextButton
                             val source = seed ?: return@TextButton
                             val connection = player ?: return@TextButton
+                            val command = connection.playbackCommandGeneration
                             busy = true
                             scope.launch {
                                 val ok = withContext(relatedRead) {
                                     privateRoot(context)?.let { RustOfflineSessionNative.isCurrent(it, id, source, pick) } == true
                                 }
-                                if (!ok) {
+                                if (connection.playbackCommandGeneration != command) {
+                                    message = "Playback changed. Select again to play."
+                                    busy = false
+                                } else if (!ok) {
                                     picks = emptyList()
                                     message = "A set changed or media is missing. Go back and try again."
                                     busy = false

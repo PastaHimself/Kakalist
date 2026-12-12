@@ -52,6 +52,32 @@ internal object RustOfflineCopies {
     }
 }
 
+/** Captured on the main thread. A pause changes command even when already paused. */
+internal data class PrivateTransport(val command: Long, val request: Long, val browse: Long)
+
+/** A queue's new metadata is published before its audio necessarily replaces the old player. */
+internal class PrivateSelectionStart(
+    private val previousInstance: Long,
+    private val explicitFromPaused: Boolean,
+    private val selected: SongItem,
+    private val issued: PrivateTransport,
+) {
+    enum class Action { WAIT, ACCEPT, RESUME }
+    private var pending = true
+
+    // Called only for a READY backend, before recording duration or acknowledging the selection.
+    fun ready(instance: Long, resourceId: String?, occurrence: String?, current: PrivateTransport, wantsPlayback: Boolean): Action {
+        if (instance <= 0L || instance == previousInstance || resourceId != selected.id ||
+            occurrence != selected.playlistOccurrenceId
+        ) return Action.WAIT
+        // Warm replacements inherit the previous player's pause. Apply the tap once,
+        // never to outgoing audio and never over a newer pause/stop or queue request.
+        val resume = pending && previousInstance > 0L && explicitFromPaused && !wantsPlayback && issued == current
+        pending = false
+        return if (resume) Action.RESUME else Action.ACCEPT
+    }
+}
+
 /** Owns only the explicit private offline mode; default Exo queue/session/resolver stay unchanged. */
 internal class RustOfflinePlayback(private val service:MusicService,private val permitted:()->Boolean){
     private var native:RustOfflineSessionNative?=null;private var job:Job?=null
@@ -60,31 +86,37 @@ internal class RustOfflinePlayback(private val service:MusicService,private val 
     fun close(){ticket++;job?.cancel();job=null;native?.close();native=null}
     /** An unavailable browsed set must not retire the current session. Old async browse results cannot replace newer transport. */
     private var browseRequest=0L
+    private fun transport() = PrivateTransport(
+        service.playbackCommandGeneration, service.player.latestQueuePlaybackRequestId, browseRequest,
+    )
     fun launchSaved(id:String,index:Int,done:(Boolean)->Unit){
         if(!com.metrolist.android.BuildConfig.RUST_QUEUE_JNI||!permitted()){done(false);return}
-        val req=++browseRequest;val previous=ticket
+        ++browseRequest;val previous=ticket;val requested=transport()
         scope.launch{
             val rows=withContext(Dispatchers.IO){RustOfflineSessionNative.rows(RustOfflineCopies.root(service),id)}
-            if(req!=browseRequest||ticket!=previous||!permitted()||rows==null||index !in rows.indices||rows.any{!it.ready}){done(false);return@launch}
+            if(requested!=transport()||ticket!=previous||!permitted()||rows==null||index !in rows.indices||rows.any{!it.ready}){done(false);return@launch}
             launch("snapshot:"+id,index,done)
         }
     }
     fun launch(manifest:String?,index:Int=0,done:(Boolean)->Unit={}){
         if(!com.metrolist.android.BuildConfig.RUST_QUEUE_JNI||!permitted()){done(false);return}
-        close();val key=ticket
+        close();val key=ticket;val requested=transport()
         job=scope.launch{
             var acquired:RustOfflineSessionNative?=null
             try {
                 val root=RustOfflineCopies.root(service)
                 // NonCancellable ensures a successfully leased handle is always handed back for cleanup.
                 val s=withContext(NonCancellable+Dispatchers.IO){RustOfflineSessionNative.open(root,manifest,index).also{acquired=it}}
-                check(s!=null && permitted() && key==ticket);native=s
+                check(s!=null && permitted() && key==ticket && requested==transport());native=s
                 val songs=s.names.mapIndexed{i,name->SongItem(RustOfflineCopies.PREFIX+name.removeSuffix(".wav"),"Offline track "+(i+1),null,emptyList(),null,isLocal=true,playlistOccurrenceId="native:${s.snapshot}:$i")}
                 val i=s.index;check(i in songs.indices)
                 val file=RustOfflineCopies.local(service,songs[i].id)?:error("Unavailable local media")
                 val p=service.player
+                val previousInstance = p.currentPlaybackInstanceId
+                val explicitFromPaused = manifest != null && !p.wantsPlayback
                 p.setQueue(songs,i,false,0,false,true)
                 p.play(songs[i],Uri.fromFile(file).toString(),manifest!=null)
+                val startIntent = PrivateSelectionStart(previousInstance, explicitFromPaused, songs[i], transport())
                 var current=i;var opened=false;var restoring=manifest==null;var seek=false;val start=android.os.SystemClock.elapsedRealtime()
                 var notified=false
                 try{
@@ -92,9 +124,18 @@ internal class RustOfflinePlayback(private val service:MusicService,private val 
                         delay(150);check(permitted())
                         val q=p.queueState.value;val n=q.currentIndex
                         check(n in songs.indices && q.entries.map{it.song.playlistOccurrenceId}==songs.map{it.playlistOccurrenceId})
-                        if(p.playbackState!=Player.STATE_READY || p.currentSong.value?.playlistOccurrenceId!=songs[n].playlistOccurrenceId){
-                            if(!notified)check(android.os.SystemClock.elapsedRealtime()-start<20000)
-                            continue
+                        if (!notified) check(android.os.SystemClock.elapsedRealtime() - start < 20000)
+                        val occurrence = p.currentSong.value?.playlistOccurrenceId
+                        val resourceId = p.currentPlaybackResource.value?.videoId
+                        if (p.playbackState != Player.STATE_READY || occurrence != songs[n].playlistOccurrenceId ||
+                            resourceId != songs[n].id
+                        ) continue
+                        if (!notified) {
+                            when (startIntent.ready(p.currentPlaybackInstanceId, resourceId, occurrence, transport(), p.wantsPlayback)) {
+                                PrivateSelectionStart.Action.WAIT -> continue
+                                PrivateSelectionStart.Action.RESUME -> p.resume()
+                                PrivateSelectionStart.Action.ACCEPT -> Unit
+                            }
                         }
                         if(n!=current){check(!restoring && withContext(Dispatchers.IO){s.select(n)});current=n;opened=false}
                         if(!opened){val d=p.duration.value;if(d<=0)continue;check(withContext(Dispatchers.IO){s.opened(d)});opened=true}
