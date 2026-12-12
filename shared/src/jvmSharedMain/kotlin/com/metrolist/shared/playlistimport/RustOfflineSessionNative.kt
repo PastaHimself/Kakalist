@@ -31,6 +31,37 @@ class RustOfflineSessionNative private constructor(
             val lines=requireNotNull(request("rows1",root.absolutePath,id)).lines();require(lines[0]=="rows1" && lines.size in 2..49)
             lines.drop(1).mapIndexed{i,line->val a=line.split(" ");require(a.size==3&&a[0].toInt()==i&&a[1].toInt() in 0..i&&a[2] in listOf("0","1"));Row(i,a[1].toInt(),a[2]=="1")}
         }.getOrNull()
+        class Pairing internal constructor(
+            val set: String,
+            val occurrence: Int,
+            val support: Int,
+            internal val proof: String,
+        )
+        class Related internal constructor(val picks: List<Pairing>, val partial: Boolean)
+
+        /** Read-only. Call with runInterruptible on a worker, never during startup. */
+        fun related(root: File, id: String, seed: Int, libraryPath: String? = null): Related? = runCatching {
+            require(idPattern.matches(id) && seed in 0..47)
+            check(RustPlaylistNative.loadForQueue(libraryPath))
+            val lines = requireNotNull(request("related1", root.absolutePath, id, seed.toString())).lines()
+            val header = lines.first()
+            require(lines.size in 1..7 && header in listOf("related1 $seed 0", "related1 $seed 1"))
+            val picks = lines.drop(1).map { line ->
+                val row = line.split(' ')
+                require(row.size == 4 && idPattern.matches(row[0]) && row[0] != id && idPattern.matches(row[3]))
+                Pairing(row[0], row[1].toInt().also { require(it in 0..47) },
+                    row[2].toInt().also { require(it in 1..64) }, row[3])
+            }
+            require(picks.distinctBy { it.set to it.occurrence }.size == picks.size)
+            Related(picks, header.endsWith(" 1"))
+        }.getOrNull()
+
+        /** Validate the exact pair and occurrence again immediately before playback. */
+        fun isCurrent(root: File, id: String, seed: Int, pick: Pairing, libraryPath: String? = null): Boolean =
+            idPattern.matches(id) && seed in 0..47 && RustPlaylistNative.loadForQueue(libraryPath) &&
+                request("relatedCheck1", root.absolutePath, id, seed.toString(), pick.set,
+                    pick.occurrence.toString(), pick.proof) == "ok"
+
         fun open(root:File,manifest:String?,index:Int=0,libraryPath:String?=null):RustOfflineSessionNative? {
             if(!RustPlaylistNative.loadForQueue(libraryPath))return null
             val saved=manifest?.startsWith("snapshot:")==true

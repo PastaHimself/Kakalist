@@ -10,7 +10,7 @@ use kakalist_player::private_session::event;
 pub extern "system" fn Java_com_metrolist_shared_playlistimport_RustOfflineSessionNative_requestV1<
     'a,
 >(
-    env: JNIEnv<'a>,
+    mut env: JNIEnv<'a>,
     _: JClass<'a>,
     data: JByteArray<'a>,
 ) -> jbyteArray {
@@ -19,7 +19,27 @@ pub extern "system" fn Java_com_metrolist_shared_playlistimport_RustOfflineSessi
             return None;
         }
         let b = env.convert_byte_array(data).ok()?;
-        let r = event(&b)?;
+        let r = if b.starts_with(b"related1\n") {
+            // Kotlin runInterruptible sets this flag when the dialog is closed.
+            // Avoid clearing it or performing any Java calls for player events.
+            let worker = env
+                .call_static_method(
+                    "java/lang/Thread",
+                    "currentThread",
+                    "()Ljava/lang/Thread;",
+                    &[],
+                )
+                .ok()?
+                .l()
+                .ok()?;
+            kakalist_player::private_session::event_cancellable(&b, || {
+                env.call_method(&worker, "isInterrupted", "()Z", &[])
+                    .and_then(|v| v.z())
+                    .unwrap_or(true)
+            })?
+        } else {
+            event(&b)?
+        };
         Some(env.byte_array_from_slice(&r).ok()?.into_raw())
     }))
     .ok()
