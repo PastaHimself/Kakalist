@@ -21,6 +21,13 @@ import org.junit.Test
 
 /** Only writes synthetic, local, metadata-only shelf rows. No network, playback or test-only screen. */
 class HomeMenuPerfFixture {
+    private val chipCount: Int
+        get() = when (InstrumentationRegistry.getArguments().getString("syntheticChipCount")) {
+            null, "24" -> 24
+            "3" -> 3
+            else -> error("Unsupported synthetic chip count")
+        }
+
     @Test
     fun seedSignedOutHome() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("syntheticPerf") == "1")
@@ -48,7 +55,7 @@ class HomeMenuPerfFixture {
         }
         val state = HomeUiState(data = shelves, sections = shelves,
             contentLocaleSignature = locale, sessionKey = key,
-            chips = List(24) { Chip("Bench chip $it", params = "bench-$it") })
+            chips = List(chipCount) { Chip("Bench chip $it", params = "bench-$it") })
         val codec = Json { classDiscriminator = "_type" }
         Settings.shared.defaultOpenTab = "HOME"
         Settings.shared.lastHomePageJson = codec.encodeToString(HomeUiState.serializer(), state)
@@ -82,6 +89,7 @@ class HomeMenuPerfFixture {
         val state=Json { classDiscriminator="_type" }.decodeFromString(HomeUiState.serializer(),Settings.shared.lastHomePageJson)
         check(state.contentLocaleSignature==locale) { "Synthetic Home locale changed across restart" }
         check(state.sessionKey==session) { "Synthetic Home session changed across restart" }
+        check(state.chips == List(chipCount) { Chip("Bench chip $it", params = "bench-$it") })
         check(state.sections.size==8 && state.sections.sumOf { it.items.size }==96)
     }
 }
