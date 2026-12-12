@@ -1,0 +1,83 @@
+name: Home sampled stacks (one disposable API 35 control)
+on:
+  pull_request:
+    branches: [probe/home-late-v3]
+    types: [opened]
+    paths:
+      - '.github/workflows/home-sampler-35.yml'
+permissions:
+  contents: read
+jobs:
+  sample-offline:
+    if: >-
+      github.repository == 'PastaHimself/Kakalist' &&
+      github.actor == github.repository_owner &&
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'probe/home-sampler-35' &&
+      github.event.pull_request.base.sha == '8971435157f5640e3048f280ca159140d27c2fc2' &&
+      github.event.pull_request.draft &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 4
+          submodules: recursive
+          persist-credentials: false
+      - name: Pin the isolated test extension and revalidate the existing v3 control
+        env:
+          SAMPLER_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SAMPLER_HEAD"
+          test "$(git rev-parse HEAD:scripts/home_sampling)" = 4e7f73ef8c07929345214006a3ceaae1366ea092
+          bash scripts/home_sampling/prepare.sh
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build a single debug app and test pair; no release or publication
+        run: |
+          set -euo pipefail
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.2' 'ndk;30.0.16248370' 'cmake;4.1.2' 'platform-tools' emulator 'system-images;android-35;google_apis;x86_64' </dev/null
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          rustup toolchain install 1.85.1 --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          RUSTUP_TOOLCHAIN=1.85.1 rust/player/scripts/build_android_jni.sh "$RUNNER_TEMP/kakalist-jni"
+          export KAKALIST_FOOJAY_DIR="$RUNNER_TEMP/kakalist-foojay"
+          python3 rust/player/scripts/prefetch_foojay.py "$KAKALIST_FOOJAY_DIR" --with-develocity --with-kotlin-marker --with-android-marker
+          ./gradlew --no-daemon --no-scan --max-workers=2 -I "$KAKALIST_FOOJAY_DIR/plugin.init.gradle" \
+            -PkakalistHomeTiming=true :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest \
+            -PkakalistRustPlaylistJni=true -PkakalistRustQueueJni=true "-PkakalistRustJniLibDir=$RUNNER_TEMP/kakalist-jni"
+      - name: Run only the unprivileged late-96 OFF/ON/ON/OFF fixture
+        timeout-minutes: 16
+        env:
+          SAMPLER_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          test -e /dev/kvm
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          emulator -accel-check
+          bash scripts/home_sampling/apks.sh
+          # Like the installed-app suite: loopback only, back to unprivileged user before the AVD or any tests.
+          sudo unshare --net bash -c '
+            set -eu
+            ip link set lo up
+            exec runuser -u "$1" -- env -i HOME="$2" PATH="$3" ANDROID_HOME="$4" RUNNER_TEMP="$5" \
+              JAVA_HOME="$6" LANG=C.UTF-8 GITHUB_ACTIONS=true bash "$5/sampler-emulator.sh"
+          ' _ "$(id -un)" "$HOME" "$PATH" "$ANDROID_HOME" "$RUNNER_TEMP" "$JAVA_HOME"
+      - name: Keep only fixed-schema numeric summaries, never raw traces or logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-home-sampled
+          path: |
+            ${{ runner.temp }}/late-proof/build.json
+            ${{ runner.temp }}/late-proof/results/aggregates.json
+            ${{ runner.temp }}/late-proof/results/assessment.json
+          retention-days: 1
+          if-no-files-found: warn
